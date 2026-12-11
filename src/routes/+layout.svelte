@@ -1,52 +1,64 @@
 <script lang="ts">
+	import '../app.css';
 	import { onMount } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
+	import { api } from '#lib/api.ts';
 	import { listen } from '#lib/progress.svelte.ts';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
 	onMount(listen);
+
+	let link = $state('');
+	let err = $state('');
+	let busy = $state(false);
+
+	async function add(body: unknown) {
+		busy = true;
+		err = '';
+		try {
+			const r = await api('POST', '/api/models', body);
+			link = '';
+			goto(`/m/${r.id}`);
+		} catch (e) {
+			err = (e as Error).message;
+		} finally {
+			busy = false;
+		}
+	}
+
+	async function upload(e: Event) {
+		const input = e.target as HTMLInputElement;
+		const file = input.files?.[0];
+		if (!file) return;
+		let bin = '';
+		for (const b of new Uint8Array(await file.arrayBuffer())) bin += String.fromCharCode(b);
+		input.value = '';
+		add({ file: btoa(bin), name: file.name });
+	}
 </script>
 
 <svelte:head>
 	<title>modelBooru</title>
 </svelte:head>
 
-<nav>
-	<a href="/"><b>modelBooru</b></a>
-	<a href="/settings">Settings</a>
-</nav>
-<main>{@render children()}</main>
+<header class="sticky top-0 z-10 border-b border-zinc-800 bg-zinc-950/85 backdrop-blur">
+	<div class="mx-auto flex max-w-screen-2xl flex-wrap items-center gap-3 px-4 py-2.5">
+		<a href="/" class="text-base font-bold tracking-tight text-zinc-50">model<span class="text-violet-400">Booru</span></a>
+		<form class="flex min-w-72 flex-1 gap-2" onsubmit={(e) => (e.preventDefault(), add({ link }))}>
+			<input class="input" bind:value={link} placeholder="Paste a Hugging Face / ModelScope / Civitai / direct link or magnet" required aria-label="Model link" />
+			<button class="btn btn-primary" disabled={busy}>{busy ? 'Adding…' : 'Add'}</button>
+			<label class="btn" title="A .torrent file, a character card (.png/.json) or a lorebook (.json)">
+				Upload <input type="file" accept=".torrent,.png,.json" onchange={upload} hidden />
+			</label>
+		</form>
+		<nav class="flex gap-1">
+			<a href="/" class="rounded-lg px-3 py-1.5 {page.url.pathname === '/' ? 'bg-zinc-800 text-zinc-50' : 'text-zinc-400'}">Library</a>
+			<a href="/settings" class="rounded-lg px-3 py-1.5 {page.url.pathname === '/settings' ? 'bg-zinc-800 text-zinc-50' : 'text-zinc-400'}">Settings</a>
+		</nav>
+	</div>
+	{#if err}<p class="error mx-auto max-w-screen-2xl px-4 pb-2">{err}</p>{/if}
+</header>
 
-<style>
-	:global(body) {
-		margin: 0;
-		font: 14px/1.5 system-ui, sans-serif;
-		color-scheme: light dark;
-	}
-	:global(button),
-	:global(input),
-	:global(select),
-	:global(textarea) {
-		font: inherit;
-	}
-	:global(.error) {
-		color: #d33;
-	}
-	:global(.nsfw-blur) {
-		filter: blur(16px);
-	}
-	:global(.nsfw-blur:hover) {
-		filter: none;
-	}
-	nav {
-		display: flex;
-		gap: 1rem;
-		padding: 0.6rem 1rem;
-		border-bottom: 1px solid #8884;
-	}
-	main {
-		padding: 1rem;
-		max-width: 1200px;
-		margin: auto;
-	}
-</style>
+<main class="mx-auto max-w-screen-2xl p-4">{@render children()}</main>

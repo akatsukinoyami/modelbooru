@@ -1,0 +1,43 @@
+@import 'tailwindcss';
+
+@layer base {
+	html {
+		color-scheme: dark;
+	}
+	body {
+		@apply bg-zinc-950 text-sm text-zinc-200 antialiased;
+	}
+	a {
+		@apply hover:text-violet-300;
+	}
+	h2 {
+		@apply mb-3 text-xs font-semibold tracking-wider text-zinc-400 uppercase;
+	}
+}
+
+@layer components {
+	.btn {
+		@apply inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-sm font-medium whitespace-nowrap text-zinc-100 transition hover:bg-zinc-700 disabled:cursor-not-allowed disabled:opacity-40;
+	}
+	.btn-primary {
+		@apply border-violet-500 bg-violet-600 text-white hover:bg-violet-500;
+	}
+	.btn-danger {
+		@apply hover:border-red-500 hover:bg-red-950 hover:text-red-300;
+	}
+	.input {
+		@apply w-full rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-violet-500 focus:outline-none;
+	}
+	.chip {
+		@apply inline-flex items-center rounded-md bg-zinc-800 px-1.5 py-0.5 text-xs whitespace-nowrap text-zinc-300;
+	}
+	.panel {
+		@apply rounded-xl border border-zinc-800 bg-zinc-900/60 p-4;
+	}
+	.error {
+		@apply text-red-400;
+	}
+	.nsfw-blur {
+		@apply blur-xl transition hover:blur-none;
+	}
+}

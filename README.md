@@ -1,6 +1,6 @@
 # modelBooru
 
-Local-network app to download and keep AI models: Hugging Face, Civitai, direct links, torrents.
+Local-network app to download and keep AI models: Hugging Face, ModelScope, Civitai, direct links, torrents, character cards and lorebooks.
 
 - **app**: SvelteKit on Bun. UI, API, SSE progress, SQLite.
 - **aria2**: does every download (HTTP and BitTorrent), checks sha256.
@@ -28,6 +28,18 @@ bun run check
 
 ## Layout
 
-Models are stored as `MODELS_DIR/<owner>/<name>/`, Civitai as `<creator>/<name-version>/`,
-direct links as `misc/<name>/`, torrents as `torrents/t<time>/`. Previews go to `.previews/` inside the model folder.
-"Scan disk" adds existing `<a>/<b>/` folders that the database does not know.
+Everything is stored as `MODELS_DIR/<kind>/<family>/<variant>/`, for example
+`model/gemma-3-12b-it/bartowski__google_gemma-3-12b-it-GGUF/` or `lora/sdxl_1.0/<name-version>/`.
+
+- **kind**: model, lora, vae, embedding, controlnet, upscaler, character, lorebook, other.
+- **family**: all quants and formats of one model share it (from `base_model` or the repo name without
+  `-GGUF`, `-4bit`, ...). Civitai uses the base model (SDXL 1.0, Pony, ...). Character cards use the creator.
+- You can change kind, family and task on the model page before the download or after it. The folder moves.
+  Moving a seeding torrent stops seeding.
+
+Torrents wait in `torrents/t<time>/` until the file list is known. Previews go to `.previews/` inside the model folder.
+"Scan disk" adds existing `<kind>/<family>/<variant>/` folders that the database does not know.
+
+Search: words match tags or title, `-word` excludes, `kind:lora family:gemma-3-12b-it task:text-to-image` filter by field.
+
+Upload accepts `.torrent`, character cards (PNG or JSON, V1/V2/V3) and lorebooks (JSON).

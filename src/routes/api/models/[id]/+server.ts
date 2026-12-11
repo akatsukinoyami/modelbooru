@@ -1,6 +1,6 @@
 import { error, json } from '@sveltejs/kit';
 import { getDb } from '#lib/server/db.ts';
-import { pause, remove, resume, start } from '#lib/server/models.ts';
+import { classify, pause, remove, resume, start } from '#lib/server/models.ts';
 
 const run = async (f: () => Promise<unknown>) => {
 	try {
@@ -21,8 +21,11 @@ export async function POST({ params, request }) {
 	error(400, 'Unknown action');
 }
 
+/** Body: { notes, tags } and/or { kind, family, task } (moves the folder) */
 export async function PATCH({ params, request }) {
-	const { notes, tags } = await request.json();
+	const body = await request.json();
+	if (body.kind !== undefined) return run(() => classify(Number(params.id), { kind: String(body.kind), family: String(body.family ?? ''), task: body.task ? String(body.task) : null }));
+	const { notes, tags } = body;
 	const clean = String(tags ?? '').toLowerCase().split(/\s+/).filter(Boolean);
 	getDb().query('UPDATE models SET notes = ?, tags = ? WHERE id = ?').run(String(notes ?? ''), [...new Set(clean)].join(' '), Number(params.id));
 	return json({ ok: true });

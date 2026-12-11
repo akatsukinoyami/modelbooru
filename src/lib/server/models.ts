@@ -1,6 +1,8 @@
-import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, statfsSync, writeFileSync } from 'node:fs';
-import { join, relative, resolve as resolvePath } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, statfsSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join, relative, resolve as resolvePath } from 'node:path';
+import { familyOf, KINDS, seg, type Kind } from '#lib/classify.ts';
 import { quantOf } from '#lib/quant.ts';
+import { readCard } from './cards';
 import { aria2 } from './aria2';
 import { getDb, getFiles, getModel, getSettings, MODELS_DIR, type File, type Model } from './db';
 import { authOptions, resolve, type Resolved } from './sources';
@@ -11,16 +13,22 @@ export const modelPath = (m: Pick<Model, 'dir'>) => join(ROOT, m.dir);
 /** Live download speed per model id, bytes/s. Kept in memory only. */
 export const speeds = new Map<number, number>();
 
-function insertModel(r: Omit<Resolved, 'files' | 'images'>, status: Model['status'], gid: string | null = null) {
-	const existing = getDb().query('SELECT id FROM models WHERE dir = ?').get(r.dir) as { id: number } | null;
-	if (existing) return { id: existing.id, existed: true };
+type NewModel = Omit<Resolved, 'files' | 'images'> & { dir?: string };
+
+function insertModel(r: NewModel, status: Model['status'], gid: string | null = null) {
+	const dir = r.dir ?? `${r.kind}/${r.family}/${r.variant}`;
+	// Same repo again (maybe moved to another family since): reuse it
+	const existing = getDb()
+		.query("SELECT id, dir FROM models WHERE dir = ? OR (source = ? AND ref = ? AND source IN ('hf', 'modelscope', 'civitai', 'url'))")
+		.get(dir, r.source, r.ref) as { id: number; dir: string } | null;
+	if (existing) return { id: existing.id, dir: existing.dir, existed: true };
 	const { id } = getDb()
 		.query(
-			`INSERT INTO models (source, ref, title, revision, dir, description, description_type, meta, tags, nsfw, status, gid)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`
+			`INSERT INTO models (source, ref, title, revision, dir, kind, family, task, description, description_type, meta, tags, nsfw, status, gid)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`
 		)
-		.get(r.source, r.ref, r.title, r.revision, r.dir, r.description, r.description_type, JSON.stringify(r.meta), [...new Set(r.tags)].join(' '), r.nsfw ? 1 : 0, status, gid) as { id: number };
-	return { id, existed: false };
+		.get(r.source, r.ref, r.title, r.revision, dir, r.kind, r.family, r.task, r.description, r.description_type, JSON.stringify(r.meta), [...new Set(r.tags)].join(' '), r.nsfw ? 1 : 0, status, gid) as { id: number };
+	return { id, dir, existed: false };
 }
 
 function insertFiles(modelId: number, files: { name: string; size: number; sha256?: string | null; url?: string | null; idx?: number | null; quant?: string }[]) {
@@ -48,15 +56,47 @@ export async function addLink(link: string): Promise<number> {
 		return addTorrent(dn ?? 'magnet', (dir) => aria2('addUri', [link], { dir }));
 	}
 	const r = await resolve(link);
-	const { id, existed } = insertModel(r, 'picking');
+	const { id, dir, existed } = insertModel(r, 'picking');
 	if (existed) return id;
 	insertFiles(id, r.files);
-	mkdirSync(modelPath(r), { recursive: true });
-	await savePreviews(id, modelPath(r), r.images);
+	mkdirSync(modelPath({ dir }), { recursive: true });
+	await savePreviews(id, modelPath({ dir }), r.images);
 	return id;
 }
 
-export async function addTorrentFile(name: string, base64: string) {
+/** Uploaded file: a .torrent, or a character card / lorebook (stored as is, ready at once). */
+export async function addUpload(name: string, base64: string) {
+	if (name.endsWith('.torrent')) return addTorrentFile(name, base64);
+	const bytes = Buffer.from(base64, 'base64');
+	const c = readCard(name, bytes);
+	const file = seg(name);
+	const { id, dir, existed } = insertModel(
+		{
+			source: 'upload',
+			ref: name,
+			title: c.title,
+			revision: null,
+			kind: c.kind,
+			family: c.creator ? seg(c.creator.toLowerCase()) : 'misc',
+			task: null,
+			variant: seg(c.title),
+			description: c.description,
+			description_type: 'markdown',
+			meta: file.endsWith('.png') ? { images: [{ file, nsfw: c.tags.some((t) => /nsfw/i.test(t)) }] } : {},
+			tags: c.tags.map((t) => t.toLowerCase().trim().replace(/\s+/g, '_')),
+			nsfw: c.tags.some((t) => /nsfw/i.test(t))
+		},
+		'ready'
+	);
+	if (existed) return id;
+	mkdirSync(modelPath({ dir }), { recursive: true });
+	writeFileSync(join(modelPath({ dir }), file), bytes);
+	insertFiles(id, [{ name: file, size: bytes.length }]);
+	getDb().query("UPDATE files SET selected = 1, status = 'done', done_bytes = size WHERE model_id = ?").run(id);
+	return id;
+}
+
+function addTorrentFile(name: string, base64: string) {
 	return addTorrent(name.replace(/\.torrent$/, ''), (dir) => {
 		writeFileSync(join(dir, 'source.torrent'), Buffer.from(base64, 'base64')); // kept so a lost download can be added again
 		return aria2('addTorrent', base64, [], { dir, pause: 'true' });
@@ -64,11 +104,11 @@ export async function addTorrentFile(name: string, base64: string) {
 }
 
 async function addTorrent(title: string, add: (dir: string) => Promise<string>) {
-	const dir = `torrents/t${Date.now()}`;
+	const dir = `torrents/t${Date.now()}`; // until metadata gives the name; then moved to model/<family>/<name>
 	mkdirSync(join(ROOT, dir), { recursive: true }); // aria2 saves magnet metadata here only if the folder exists
 	const gid = await add(join(ROOT, dir));
 	const { id } = insertModel(
-		{ source: 'torrent', ref: title, title, revision: null, dir, description: null, description_type: null, meta: {}, tags: ['torrent'], nsfw: false },
+		{ source: 'torrent', ref: title, title, revision: null, dir, kind: 'model', family: 'misc', task: null, variant: '', description: null, description_type: null, meta: {}, tags: ['torrent'], nsfw: false },
 		'metadata',
 		gid
 	);
@@ -83,7 +123,51 @@ async function loadTorrentFiles(m: Model, gid: string) {
 		m.id,
 		s.files.map((f: any) => ({ name: relative(dir, f.path), size: Number(f.length), idx: Number(f.index) }))
 	);
-	getDb().query("UPDATE models SET gid = ?, title = ?, status = 'picking' WHERE id = ?").run(gid, s.bittorrent?.info?.name ?? m.title, m.id);
+	const title = s.bittorrent?.info?.name ?? m.title;
+	getDb().query("UPDATE models SET gid = ?, title = ?, status = 'picking' WHERE id = ?").run(gid, title, m.id);
+	await classify(m.id, { kind: 'model', family: familyOf(title), task: null }, seg(title));
+}
+
+/**
+ * Sets kind/family/task and moves the folder to <kind>/<family>/<variant>.
+ * Only before the download starts or after it ends: aria2 keeps writing to the old path otherwise.
+ */
+export async function classify(id: number, c: { kind: string; family: string; task: string | null }, variant?: string) {
+	const m = getModel(id);
+	if (!m) throw new Error('Model not found');
+	const kind = (KINDS as readonly string[]).includes(c.kind) ? (c.kind as Kind) : 'other';
+	const family = seg(c.family.trim().toLowerCase() || 'misc');
+	const dir = `${kind}/${family}/${variant ?? basename(m.dir)}`;
+	if (dir !== m.dir) {
+		if (m.status !== 'picking' && m.status !== 'ready') throw new Error('Wait until the download ends, then move it.');
+		if (getDb().query('SELECT 1 FROM models WHERE dir = ?').get(dir)) throw new Error(`${dir} is already used by another model`);
+		const from = modelPath(m);
+		const to = modelPath({ dir });
+		if (existsSync(to)) throw new Error(`${dir} already exists on disk`);
+		// aria2 keeps a torrent's file paths once metadata is known (changeOption dir has no effect):
+		// take it out, move, then add it again from the saved .torrent while picking. A seeding torrent stops.
+		if (m.source === 'torrent' && m.gid) {
+			await aria2('forceRemove', m.gid).catch(() => {});
+			await aria2('removeDownloadResult', m.gid).catch(() => {});
+			getDb().query('UPDATE models SET gid = NULL WHERE id = ?').run(id);
+		}
+		mkdirSync(dirname(to), { recursive: true });
+		if (existsSync(from)) renameSync(from, to);
+		pruneEmpty(dirname(from));
+	}
+	getDb().query('UPDATE models SET kind = ?, family = ?, task = ?, dir = ? WHERE id = ?').run(kind, family, c.task?.trim() || null, dir, id);
+	if (dir !== m.dir && m.source === 'torrent' && m.gid && m.status === 'picking') await readdTorrent(getModel(id)!, true);
+}
+
+/** Removes empty parent folders up to the models root (left after a move or delete). */
+function pruneEmpty(dir: string) {
+	for (let d = dir; d.startsWith(ROOT + '/'); d = dirname(d)) {
+		try {
+			rmdirSync(d);
+		} catch {
+			return; // not empty
+		}
+	}
 }
 
 export function freeBytes() {
@@ -149,14 +233,16 @@ export async function resume(id: number) {
 	getDb().query("UPDATE models SET status = 'downloading', error = NULL WHERE id = ?").run(id);
 }
 
-/** aria2 forgot the torrent: add it again from the saved .torrent (uploaded, or saved by aria2 for magnets). */
-async function readdTorrent(m: Model) {
+/** Adds the torrent again from the saved .torrent (uploaded, or saved by aria2 for magnets): after aria2 lost it, or after a move. */
+async function readdTorrent(m: Model, paused = false) {
 	const dir = modelPath(m);
 	const t = readdirSync(dir).find((n) => n.endsWith('.torrent'));
 	if (!t) throw new Error('No saved .torrent file. Delete this model and add the magnet again.');
 	const selected = getFiles(m.id).filter((f) => f.selected);
-	const gid = await aria2('addTorrent', readFileSync(join(dir, t)).toString('base64'), [], { dir, 'select-file': selected.map((f) => f.idx).join(',') });
+	const opts = paused ? { dir, pause: 'true' } : { dir, 'select-file': selected.map((f) => f.idx).join(',') };
+	const gid = await aria2('addTorrent', readFileSync(join(dir, t)).toString('base64'), [], opts);
 	getDb().query('UPDATE models SET gid = ? WHERE id = ?').run(gid, m.id);
+	if (paused) return;
 	for (const f of selected) getDb().query("UPDATE files SET gid = ?, status = CASE status WHEN 'done' THEN 'done' ELSE 'downloading' END WHERE id = ?").run(gid, f.id);
 }
 
@@ -171,6 +257,7 @@ export async function remove(id: number) {
 	const dir = modelPath(m);
 	if (relative(ROOT, dir).split('/').length < 2) throw new Error(`Refusing to delete ${dir}`);
 	rmSync(dir, { recursive: true, force: true });
+	pruneEmpty(dirname(dir));
 	getDb().query('DELETE FROM models WHERE id = ?').run(id);
 	speeds.delete(id);
 }
@@ -231,27 +318,29 @@ export async function applySettings() {
 	});
 }
 
-/** Adds folders <a>/<b> under the models dir that the db doesn't know yet. */
+/** Adds folders <kind>/<family>/<variant> under the models dir that the db doesn't know yet. */
 export function scan() {
 	const known = new Set((getDb().query('SELECT dir FROM models').all() as { dir: string }[]).map((r) => r.dir));
+	const subdirs = (d: string) =>
+		existsSync(join(ROOT, d)) ? readdirSync(join(ROOT, d), { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => e.name) : [];
 	let added = 0;
-	for (const a of readdirSync(ROOT, { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith('.'))) {
-		for (const b of readdirSync(join(ROOT, a.name), { withFileTypes: true }).filter((d) => d.isDirectory() && !d.name.startsWith('.'))) {
-			const dir = `${a.name}/${b.name}`;
-			if (known.has(dir)) continue;
-			const files = (readdirSync(join(ROOT, dir), { recursive: true }) as string[])
-				.filter((n) => !n.startsWith('.previews') && !n.endsWith('.aria2') && statSync(join(ROOT, dir, n)).isFile())
-				.map((name) => ({ name, size: statSync(join(ROOT, dir, name)).size }));
-			if (!files.length) continue;
-			const { id } = insertModel(
-				{ source: 'local', ref: dir, title: dir, revision: null, dir, description: null, description_type: null, meta: {}, tags: ['local'], nsfw: false },
-				'ready'
-			);
-			insertFiles(id, files);
-			getDb().query("UPDATE files SET selected = 1, status = 'done', done_bytes = size WHERE model_id = ?").run(id);
-			added++;
-		}
-	}
+	for (const kind of KINDS)
+		for (const family of subdirs(kind))
+			for (const variant of subdirs(`${kind}/${family}`)) {
+				const dir = `${kind}/${family}/${variant}`;
+				if (known.has(dir)) continue;
+				const files = (readdirSync(join(ROOT, dir), { recursive: true }) as string[])
+					.filter((n) => !n.startsWith('.previews') && !n.endsWith('.aria2') && statSync(join(ROOT, dir, n)).isFile())
+					.map((name) => ({ name, size: statSync(join(ROOT, dir, name)).size }));
+				if (!files.length) continue;
+				const { id } = insertModel(
+					{ source: 'local', ref: dir, title: variant, revision: null, dir, kind, family, task: null, variant, description: null, description_type: null, meta: {}, tags: ['local'], nsfw: false },
+					'ready'
+				);
+				insertFiles(id, files);
+				getDb().query("UPDATE files SET selected = 1, status = 'done', done_bytes = size WHERE model_id = ?").run(id);
+				added++;
+			}
 	return added;
 }
 

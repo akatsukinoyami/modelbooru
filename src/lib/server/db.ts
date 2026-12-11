@@ -7,11 +7,14 @@ const DB_PATH = process.env.DB_PATH ?? './data/booru.sqlite';
 
 export type Model = {
 	id: number;
-	source: 'hf' | 'modelscope' | 'civitai' | 'url' | 'torrent' | 'local';
+	source: 'hf' | 'modelscope' | 'civitai' | 'url' | 'torrent' | 'local' | 'upload';
 	ref: string;
 	title: string;
 	revision: string | null;
-	dir: string; // relative to MODELS_DIR
+	dir: string; // relative to MODELS_DIR: <kind>/<family>/<variant>
+	kind: string; // see KINDS
+	family: string;
+	task: string | null; // text-generation, text-to-image, ...
 	description: string | null;
 	description_type: 'markdown' | 'html' | null;
 	meta: string; // JSON: { license, base_model, images: [{file, nsfw}], trigger_words, ... }
@@ -55,6 +58,9 @@ export function getDb() {
 			title TEXT NOT NULL,
 			revision TEXT,
 			dir TEXT NOT NULL UNIQUE,
+			kind TEXT NOT NULL DEFAULT 'model',
+			family TEXT NOT NULL DEFAULT 'misc',
+			task TEXT,
 			description TEXT,
 			description_type TEXT,
 			meta TEXT NOT NULL DEFAULT '{}',
@@ -83,6 +89,9 @@ export function getDb() {
 		CREATE INDEX IF NOT EXISTS files_model ON files(model_id);
 		CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 	`);
+	// Databases made before kind/family/task existed
+	const cols = (db.query('PRAGMA table_info(models)').all() as { name: string }[]).map((c) => c.name);
+	if (!cols.includes('kind')) db.exec(`ALTER TABLE models ADD COLUMN kind TEXT NOT NULL DEFAULT 'model'; ALTER TABLE models ADD COLUMN family TEXT NOT NULL DEFAULT 'misc'; ALTER TABLE models ADD COLUMN task TEXT;`);
 	return db;
 }
 

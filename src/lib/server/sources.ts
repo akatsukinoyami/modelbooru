@@ -1,3 +1,4 @@
+import { civitaiKind, familyOf, seg, type Kind } from '#lib/classify.ts';
 import type { Model } from './db';
 
 const HF_TOKEN = process.env.HF_TOKEN;
@@ -8,7 +9,10 @@ export type Resolved = {
 	ref: string;
 	title: string;
 	revision: string | null;
-	dir: string;
+	kind: Kind;
+	family: string;
+	task: string | null;
+	variant: string; // leaf folder: dir = <kind>/<family>/<variant>
 	description: string | null;
 	description_type: Model['description_type'];
 	meta: Record<string, unknown>;
@@ -18,7 +22,6 @@ export type Resolved = {
 	images: { url: string; nsfw: boolean }[];
 };
 
-const seg = (s: string) => s.replace(/[^\w.-]+/g, '_').replace(/^\.+/, '_').slice(0, 120) || '_';
 const tag = (s: string) => s.toLowerCase().trim().replace(/\s+/g, '_');
 
 async function getJson(url: string, headers: Record<string, string> = {}) {
@@ -54,7 +57,11 @@ async function resolveHf(url: URL): Promise<Resolved> {
 		ref: id,
 		title: id,
 		revision: m.sha,
-		dir: `${seg(owner)}/${seg(name)}`,
+		// LoRA repos say so in their tags (base_model:adapter:..., lora, peft)
+		kind: (m.tags ?? []).some((t: string) => t === 'lora' || t === 'peft' || t.startsWith('base_model:adapter:')) ? 'lora' : 'model',
+		family: familyOf(name, card.base_model),
+		task: m.pipeline_tag ?? null,
+		variant: `${seg(owner)}__${seg(name)}`,
 		description: readme,
 		description_type: 'markdown',
 		meta: {
@@ -89,7 +96,10 @@ async function resolveCivitai(url: URL): Promise<Resolved> {
 		ref: `${modelId}@${versionId}`,
 		title: `${m.name} — ${v.name}`,
 		revision: String(versionId),
-		dir: `${seg(m.creator?.username ?? 'civitai')}/${seg(`${m.name}-${v.name}`)}`,
+		kind: civitaiKind(m.type),
+		family: v.baseModel ? seg(v.baseModel.toLowerCase()) : 'misc', // SDXL 1.0, Pony, Flux.1 D: what the file runs on
+		task: /video|wan|hunyuan|ltx|mochi|cog/i.test(v.baseModel ?? '') ? 'text-to-video' : 'text-to-image',
+		variant: seg(`${m.name}-${v.name}`),
 		description: [m.description, v.description].filter(Boolean).join('<hr>') || null,
 		description_type: 'html',
 		meta: {
@@ -131,7 +141,10 @@ async function resolveModelScope(url: URL): Promise<Resolved> {
 		ref: `${url.host}:${id}`,
 		title: id,
 		revision: 'master', // files are pinned by sha256 instead
-		dir: `${seg(owner)}/${seg(name)}`,
+		kind: 'model',
+		family: familyOf(name, m.BaseModel),
+		task: m.Tasks?.[0]?.Name ?? null,
+		variant: `${seg(owner)}__${seg(name)}`,
 		description: m.ReadMeContent || null,
 		description_type: 'markdown',
 		meta: {
@@ -162,7 +175,10 @@ async function resolveUrl(url: URL): Promise<Resolved> {
 		ref: url.href,
 		title: name,
 		revision: null,
-		dir: `misc/${seg(name.replace(/\.[^.]+$/, ''))}`,
+		kind: 'model',
+		family: 'misc',
+		task: null,
+		variant: seg(name.replace(/\.[^.]+$/, '')),
 		description: null,
 		description_type: null,
 		meta: { url: url.href },

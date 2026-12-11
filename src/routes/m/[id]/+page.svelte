@@ -14,12 +14,15 @@
 	const status = $derived(p?.status ?? m.status);
 
 	const groups = $derived(Object.groupBy(data.files, (f) => f.quant));
-	let picked = $state<Record<string, boolean>>({});
+	/** Picked file ids. A group checkbox only picks or clears all its files: each file has its own box too. */
+	let picked = $state<Record<number, boolean>>({});
 	// Preselect what the server selected (one-group repos, or the previous choice)
 	$effect(() => {
-		picked = Object.fromEntries(Object.entries(groups).map(([q, fs]) => [q, fs!.some((f) => f.selected)]));
+		picked = Object.fromEntries(data.files.map((f) => [f.id, Boolean(f.selected)]));
 	});
-	const need = $derived(data.files.filter((f) => picked[f.quant] && f.status !== 'done').reduce((s, f) => s + f.size - f.done_bytes, 0));
+	const pickedIn = (files: typeof data.files) => files.filter((f) => picked[f.id]).length;
+	const pickAll = (files: typeof data.files, on: boolean) => files.forEach((f) => (picked[f.id] = on));
+	const need = $derived(data.files.filter((f) => picked[f.id] && f.status !== 'done').reduce((s, f) => s + f.size - f.done_bytes, 0));
 
 	let notes = $state('');
 	let tags = $state('');
@@ -45,7 +48,7 @@
 		}
 	}
 	const post = (body: unknown) => act(() => api('POST', `/api/models/${m.id}`, body));
-	const start = () => post({ action: 'start', fileIds: data.files.filter((f) => picked[f.quant]).map((f) => f.id) });
+	const start = () => post({ action: 'start', fileIds: data.files.filter((f) => picked[f.id]).map((f) => f.id) });
 	const del = () =>
 		confirm(`Delete "${m.title}" and its files from disk?`) && act(async () => (await api('DELETE', `/api/models/${m.id}`), goto('/')));
 
@@ -102,16 +105,27 @@
 				<div class="flex flex-col divide-y divide-zinc-800 overflow-hidden rounded-lg border border-zinc-800">
 					{#each Object.entries(groups) as [quant, files] (quant)}
 						{@const total = files!.reduce((s, f) => s + f.size, 0)}
-						<details open={Object.keys(groups).length < 4} class="group">
-							<summary class="flex cursor-pointer items-center gap-3 bg-zinc-900 px-3 py-2 hover:bg-zinc-800/60 {picked[quant] ? 'bg-violet-950/40' : ''}">
-								<input type="checkbox" class="accent-violet-500" bind:checked={picked[quant]} disabled={status !== 'picking'} aria-label="Download {quant}" />
+						{@const n = pickedIn(files!)}
+						<!-- open only on first render: an open={...} attribute closed the list again on every tick -->
+						<details {@attach (d) => void (d.open = Object.keys(groups).length < 4)} class="group">
+							<summary class="flex cursor-pointer items-center gap-3 bg-zinc-900 px-3 py-2 hover:bg-zinc-800/60 {n ? 'bg-violet-950/40' : ''}">
+								<input
+									type="checkbox"
+									class="accent-violet-500"
+									checked={n === files!.length}
+									indeterminate={n > 0 && n < files!.length}
+									onchange={(e) => pickAll(files!, e.currentTarget.checked)}
+									disabled={status !== 'picking'}
+									aria-label="Download all of {quant}"
+								/>
 								<b class="font-mono text-zinc-100">{quant}</b>
-								<span class="text-xs text-zinc-500">{files!.length} file(s)</span>
+								<span class="text-xs text-zinc-500">{n && n < files!.length ? `${n} of ` : ''}{files!.length} file(s)</span>
 								<span class="ml-auto text-xs text-zinc-400">{size(total)}</span>
 							</summary>
 							<ul class="bg-zinc-950/50 px-3 py-1.5 text-xs">
 								{#each files! as f (f.id)}
 									<li class="flex items-center gap-2 py-0.5">
+										<input type="checkbox" class="accent-violet-500" bind:checked={picked[f.id]} disabled={status !== 'picking'} aria-label="Download {f.name}" />
 										{#if f.status === 'done'}
 											<a class="break-all text-zinc-300" href="/files/{m.dir}/{f.name}?dl" title="Download from the server">{f.name}</a>
 										{:else}

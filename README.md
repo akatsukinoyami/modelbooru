@@ -17,6 +17,12 @@ Open `http://<server>:3000`. No login: anyone on the network can add and delete 
 `MODELS_DIR` can be an NFS/SMB mount. Keep `DB_DIR` on a local disk (SQLite over NFS is unsafe).
 Torrents need port 6881 (TCP and UDP) open.
 
+## Deploy
+
+`./push.sh` copies the project to `amiya:/DATA/AppData/modelBooru` (the `amiya` ssh alias) (tar over ssh; `HOST`, `DIR` to change)
+and runs `docker compose up -d --build` there. It never touches `data/`, `models/` and `.env` on the server:
+put `ARIA2_SECRET=...` (and `MODELS_DIR=` for a NAS mount, tokens, `PORT`) in that `.env`.
+
 ## Develop
 
 ```sh

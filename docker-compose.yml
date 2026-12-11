@@ -15,10 +15,7 @@ services:
     depends_on: [aria2]
 
   aria2:
-    build:
-      dockerfile_inline: |
-        FROM alpine:3
-        RUN apk add --no-cache aria2
+    build: ./aria2
     restart: unless-stopped
     # RPC port 6800 is only on the compose network, not on the LAN.
     ports:

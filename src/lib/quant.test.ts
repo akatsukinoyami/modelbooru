@@ -11,7 +11,9 @@ test.each([
 	['Meta-Llama-3.1-8B-Q4_0_4_4.gguf', 'Q4_0_4_4'],
 	['Qwen3-30B-A3B-UD-Q4_K_XL.gguf', 'UD-Q4_K_XL'],
 	['flux1-dev-fp8.safetensors', 'FP8'],
-	['mmproj-model-f16.gguf', 'mmproj'],
+	['mmproj-model-f16.gguf', 'mmproj F16'],
+	['mmproj-BF16.gguf', 'mmproj BF16'],
+	['mmproj.gguf', 'mmproj'],
 	['Qwen2-VL-7B.gguf', 'other'],
 	['config.json', 'other'],
 	['model-00001-of-00004.safetensors', 'other']

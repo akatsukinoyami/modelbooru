@@ -1,6 +1,7 @@
 import { Database } from 'bun:sqlite';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { quantOf } from '#lib/quant.ts';
 
 export const MODELS_DIR = process.env.MODELS_DIR ?? './data/models';
 const DB_PATH = process.env.DB_PATH ?? './data/booru.sqlite';
@@ -92,6 +93,9 @@ export function getDb() {
 	// Databases made before kind/family/task existed
 	const cols = (db.query('PRAGMA table_info(models)').all() as { name: string }[]).map((c) => c.name);
 	if (!cols.includes('kind')) db.exec(`ALTER TABLE models ADD COLUMN kind TEXT NOT NULL DEFAULT 'model'; ALTER TABLE models ADD COLUMN family TEXT NOT NULL DEFAULT 'misc'; ALTER TABLE models ADD COLUMN task TEXT;`);
+	// Files saved when every mmproj file was one group
+	const fix = db.query('UPDATE files SET quant = ? WHERE id = ?');
+	for (const f of db.query("SELECT id, name FROM files WHERE quant = 'mmproj'").all() as { id: number; name: string }[]) fix.run(quantOf(f.name), f.id);
 	return db;
 }
 

@@ -116,14 +116,18 @@
 	</div>
 {/if}
 
-{#if m.description}
+{#if data.descriptionHtml}
 	<h2>Description</h2>
-	{#if m.description_type === 'html'}
-		<!-- Third-party HTML: sandbox without scripts -->
-		<iframe sandbox="" srcdoc={m.description} title="Description"></iframe>
-	{:else}
-		<pre>{m.description}</pre>
-	{/if}
+	<!-- Third-party HTML: no allow-scripts, so nothing in it runs. allow-same-origin only lets us read its height. -->
+	<iframe
+		sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+		srcdoc={data.descriptionHtml}
+		title="Description"
+		onload={(e) => {
+			const f = e.currentTarget as HTMLIFrameElement;
+			f.style.height = `${f.contentDocument!.documentElement.scrollHeight + 20}px`;
+		}}
+	></iframe>
 {/if}
 
 <style>
@@ -162,14 +166,8 @@
 	}
 	iframe {
 		width: 100%;
-		height: 600px;
+		min-height: 300px;
 		border: 1px solid #8884;
 		background: white;
-	}
-	pre {
-		white-space: pre-wrap;
-		background: #8881;
-		padding: 1rem;
-		border-radius: 4px;
 	}
 </style>

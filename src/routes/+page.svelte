@@ -34,7 +34,7 @@
 </script>
 
 <form class="row" onsubmit={(e) => (e.preventDefault(), act(() => api('POST', '/api/models', { link })))}>
-	<input bind:value={link} placeholder="Hugging Face / Civitai / direct link / magnet" required aria-label="Model link" />
+	<input bind:value={link} placeholder="Hugging Face / ModelScope / Civitai / direct link / magnet" required aria-label="Model link" />
 	<button disabled={busy}>Add</button>
 	<label class="button">.torrent <input type="file" accept=".torrent" onchange={upload} hidden /></label>
 	<button type="button" disabled={busy} onclick={() => act(() => api('POST', '/api/models', { scan: true }))}>Scan disk</button>

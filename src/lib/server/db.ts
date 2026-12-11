@@ -7,7 +7,7 @@ const DB_PATH = process.env.DB_PATH ?? './data/booru.sqlite';
 
 export type Model = {
 	id: number;
-	source: 'hf' | 'civitai' | 'url' | 'torrent' | 'local';
+	source: 'hf' | 'modelscope' | 'civitai' | 'url' | 'torrent' | 'local';
 	ref: string;
 	title: string;
 	revision: string | null;

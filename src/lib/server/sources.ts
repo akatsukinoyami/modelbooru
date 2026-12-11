@@ -32,8 +32,9 @@ export async function resolve(link: string): Promise<Resolved> {
 	const url = new URL(link.trim());
 	if (url.hostname === 'huggingface.co' || url.hostname === 'hf.co') return resolveHf(url);
 	if (url.hostname.endsWith('civitai.com')) return resolveCivitai(url);
+	if (/(^|\.)modelscope\.(cn|ai)$/.test(url.hostname)) return resolveModelScope(url);
 	if (url.protocol === 'https:' || url.protocol === 'http:') return resolveUrl(url);
-	throw new Error('Unknown link. Use a Hugging Face, Civitai, direct http(s) or magnet link.');
+	throw new Error('Unknown link. Use a Hugging Face, ModelScope, Civitai, direct http(s) or magnet link.');
 }
 
 async function resolveHf(url: URL): Promise<Resolved> {
@@ -112,6 +113,44 @@ async function resolveCivitai(url: URL): Promise<Resolved> {
 			.filter((i: any) => i.type === 'image')
 			.slice(0, 6)
 			.map((i: any) => ({ url: i.url, nsfw: (i.nsfwLevel ?? 1) > 1 }))
+	};
+}
+
+/** modelscope.cn and modelscope.ai have the same API, each on its own host. */
+async function resolveModelScope(url: URL): Promise<Resolved> {
+	const [, owner, name] = url.pathname.match(/\/models\/([^/]+)\/([^/]+)/) ?? [];
+	if (!owner || !name) throw new Error('Expected https://modelscope.cn/models/<owner>/<name>');
+	const id = `${owner}/${name}`;
+	const api = `${url.origin}/api/v1/models/${id}`;
+	// shortcut: public models only; gated/private need the SDK login flow, add when needed
+	const m = (await getJson(api)).Data;
+	if (!m) throw new Error('Model not found or not public');
+	const files = (await getJson(`${api}/repo/files?Revision=master&Recursive=true`)).Data?.Files ?? [];
+	return {
+		source: 'modelscope',
+		ref: `${url.host}:${id}`,
+		title: id,
+		revision: 'master', // files are pinned by sha256 instead
+		dir: `${seg(owner)}/${seg(name)}`,
+		description: m.ReadMeContent || null,
+		description_type: 'markdown',
+		meta: {
+			url: `${url.origin}/models/${id}`,
+			license: m.License,
+			base_model: m.BaseModel ?? undefined,
+			task: m.Tasks?.[0]?.Name
+		},
+		tags: [...(m.Tags ?? []), ...(m.Tasks ?? []).map((t: any) => t.Name)].filter((t) => typeof t === 'string' && t).map(tag),
+		nsfw: false,
+		files: files
+			.filter((f: any) => f.Type === 'blob')
+			.map((f: any) => ({
+				name: f.Path,
+				size: f.Size ?? 0,
+				sha256: f.Sha256 ?? null,
+				url: `${url.origin}/models/${id}/resolve/master/${f.Path.split('/').map(encodeURIComponent).join('/')}`
+			})),
+		images: []
 	};
 }
 

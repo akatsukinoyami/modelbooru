@@ -38,5 +38,5 @@ services:
         --dir=/models --input-file=/session/aria2.session --save-session=/session/aria2.session --save-session-interval=30
         --continue --auto-file-renaming=false --file-allocation=none
         --max-connection-per-server=4 --split=4 --min-split-size=20M
-        --pause-metadata --bt-save-metadata=false --listen-port=6881 --dht-listen-port=6881 --enable-dht
+        --pause-metadata --bt-save-metadata=true --listen-port=6881 --dht-listen-port=6881 --enable-dht
         --seed-ratio=2 --max-overall-download-limit=62500000 --max-concurrent-downloads=3

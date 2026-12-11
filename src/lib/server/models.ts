@@ -1,4 +1,4 @@
-import { mkdirSync, readdirSync, rmSync, statSync, statfsSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, statfsSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve as resolvePath } from 'node:path';
 import { quantOf } from '#lib/quant.ts';
 import { aria2 } from './aria2';
@@ -57,11 +57,15 @@ export async function addLink(link: string): Promise<number> {
 }
 
 export async function addTorrentFile(name: string, base64: string) {
-	return addTorrent(name.replace(/\.torrent$/, ''), (dir) => aria2('addTorrent', base64, [], { dir, pause: 'true' }));
+	return addTorrent(name.replace(/\.torrent$/, ''), (dir) => {
+		writeFileSync(join(dir, 'source.torrent'), Buffer.from(base64, 'base64')); // kept so a lost download can be added again
+		return aria2('addTorrent', base64, [], { dir, pause: 'true' });
+	});
 }
 
 async function addTorrent(title: string, add: (dir: string) => Promise<string>) {
 	const dir = `torrents/t${Date.now()}`;
+	mkdirSync(join(ROOT, dir), { recursive: true }); // aria2 saves magnet metadata here only if the folder exists
 	const gid = await add(join(ROOT, dir));
 	const { id } = insertModel(
 		{ source: 'torrent', ref: title, title, revision: null, dir, description: null, description_type: null, meta: {}, tags: ['torrent'], nsfw: false },
@@ -137,13 +141,23 @@ export async function resume(id: number) {
 	const todo = getFiles(id).filter((f) => f.selected && f.status !== 'done');
 	for (const gid of new Set(todo.map((f) => f.gid))) {
 		const ok = gid && (await aria2('unpause', gid).then(() => true, () => false));
-		for (const f of todo.filter((f) => f.gid === gid)) {
-			if (ok) getDb().query("UPDATE files SET status = 'downloading' WHERE id = ?").run(f.id);
-			// shortcut: a lost torrent can't be re-added (magnet/.torrent not kept), delete and add it again; keep the source if this happens often
-			else if (m.source !== 'torrent') await addFile(m, f);
-		}
+		const rows = todo.filter((f) => f.gid === gid);
+		if (ok) for (const f of rows) getDb().query("UPDATE files SET status = 'downloading' WHERE id = ?").run(f.id);
+		else if (m.source === 'torrent') await readdTorrent(m);
+		else for (const f of rows) await addFile(m, f);
 	}
 	getDb().query("UPDATE models SET status = 'downloading', error = NULL WHERE id = ?").run(id);
+}
+
+/** aria2 forgot the torrent: add it again from the saved .torrent (uploaded, or saved by aria2 for magnets). */
+async function readdTorrent(m: Model) {
+	const dir = modelPath(m);
+	const t = readdirSync(dir).find((n) => n.endsWith('.torrent'));
+	if (!t) throw new Error('No saved .torrent file. Delete this model and add the magnet again.');
+	const selected = getFiles(m.id).filter((f) => f.selected);
+	const gid = await aria2('addTorrent', readFileSync(join(dir, t)).toString('base64'), [], { dir, 'select-file': selected.map((f) => f.idx).join(',') });
+	getDb().query('UPDATE models SET gid = ? WHERE id = ?').run(gid, m.id);
+	for (const f of selected) getDb().query("UPDATE files SET gid = ?, status = CASE status WHEN 'done' THEN 'done' ELSE 'downloading' END WHERE id = ?").run(gid, f.id);
 }
 
 export async function remove(id: number) {
@@ -192,7 +206,7 @@ export async function sync() {
 			const done = f.idx ? s.files?.[f.idx - 1]?.completedLength : s.completedLength;
 			db.query('UPDATE files SET status = ?, done_bytes = ? WHERE id = ?').run(status, Number(done ?? f.done_bytes), f.id);
 		}
-		if (status === 'error') db.query('UPDATE models SET error = ? WHERE id = ?').run(s.errorMessage, modelId);
+		if (status === 'error') db.query('UPDATE models SET error = ? WHERE id = ?').run(s.errorMessage || 'aria2 stopped this download. Press resume.', modelId);
 	}
 
 	for (const id of touched) {

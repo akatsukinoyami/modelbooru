@@ -1,0 +1,33 @@
+import { error, json } from '@sveltejs/kit';
+import { getDb } from '#lib/server/db.ts';
+import { pause, remove, resume, start } from '#lib/server/models.ts';
+
+const run = async (f: () => Promise<unknown>) => {
+	try {
+		await f();
+		return json({ ok: true });
+	} catch (e) {
+		error(400, (e as Error).message);
+	}
+};
+
+/** Body: { action: 'start', fileIds } | { action: 'pause' } | { action: 'resume' } */
+export async function POST({ params, request }) {
+	const id = Number(params.id);
+	const { action, fileIds } = await request.json();
+	if (action === 'start') return run(() => start(id, (fileIds ?? []).map(Number)));
+	if (action === 'pause') return run(() => pause(id));
+	if (action === 'resume') return run(() => resume(id));
+	error(400, 'Unknown action');
+}
+
+export async function PATCH({ params, request }) {
+	const { notes, tags } = await request.json();
+	const clean = String(tags ?? '').toLowerCase().split(/\s+/).filter(Boolean);
+	getDb().query('UPDATE models SET notes = ?, tags = ? WHERE id = ?').run(String(notes ?? ''), [...new Set(clean)].join(' '), Number(params.id));
+	return json({ ok: true });
+}
+
+export async function DELETE({ params }) {
+	return run(() => remove(Number(params.id)));
+}

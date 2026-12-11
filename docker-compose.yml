@@ -1,0 +1,42 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      ARIA2_URL: http://aria2:6800/jsonrpc
+      ARIA2_SECRET: ${ARIA2_SECRET:?set ARIA2_SECRET in .env}
+      HF_TOKEN: ${HF_TOKEN:-}
+      CIVITAI_TOKEN: ${CIVITAI_TOKEN:-}
+    volumes:
+      - ${DB_DIR:-./data}:/data # keep on a local disk: SQLite does not work well over NFS
+      - ${MODELS_DIR:-./models}:/models # must be the same path in app and aria2
+    depends_on: [aria2]
+
+  aria2:
+    build:
+      dockerfile_inline: |
+        FROM alpine:3
+        RUN apk add --no-cache aria2
+    restart: unless-stopped
+    # RPC port 6800 is only on the compose network, not on the LAN.
+    ports:
+      - "6881:6881"
+      - "6881:6881/udp"
+    environment:
+      ARIA2_SECRET: ${ARIA2_SECRET:?set ARIA2_SECRET in .env}
+    volumes:
+      - ${MODELS_DIR:-./models}:/models
+      - ${DB_DIR:-./data}/aria2:/session
+    command:
+      - sh
+      - -c
+      - >-
+        touch /session/aria2.session &&
+        exec aria2c --enable-rpc --rpc-listen-all --rpc-secret="$$ARIA2_SECRET"
+        --dir=/models --input-file=/session/aria2.session --save-session=/session/aria2.session --save-session-interval=30
+        --continue --auto-file-renaming=false --file-allocation=none
+        --max-connection-per-server=4 --split=4 --min-split-size=20M
+        --pause-metadata --bt-save-metadata=false --listen-port=6881 --dht-listen-port=6881 --enable-dht
+        --seed-ratio=2 --max-overall-download-limit=62500000 --max-concurrent-downloads=3

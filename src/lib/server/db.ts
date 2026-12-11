@@ -1,0 +1,113 @@
+import { Database } from 'bun:sqlite';
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+
+export const MODELS_DIR = process.env.MODELS_DIR ?? './data/models';
+const DB_PATH = process.env.DB_PATH ?? './data/booru.sqlite';
+
+export type Model = {
+	id: number;
+	source: 'hf' | 'civitai' | 'url' | 'torrent' | 'local';
+	ref: string;
+	title: string;
+	revision: string | null;
+	dir: string; // relative to MODELS_DIR
+	description: string | null;
+	description_type: 'markdown' | 'html' | null;
+	meta: string; // JSON: { license, base_model, images: [{file, nsfw}], trigger_words, ... }
+	notes: string;
+	tags: string; // space-separated, booru style
+	nsfw: number;
+	status: 'metadata' | 'picking' | 'downloading' | 'paused' | 'ready' | 'error';
+	error: string | null;
+	gid: string | null; // torrent only
+	created_at: string;
+};
+
+export type File = {
+	id: number;
+	model_id: number;
+	name: string; // path relative to model dir
+	size: number;
+	sha256: string | null;
+	url: string | null;
+	idx: number | null; // aria2 file index, torrent only
+	quant: string;
+	selected: number;
+	gid: string | null;
+	done_bytes: number;
+	status: 'new' | 'downloading' | 'paused' | 'done' | 'error';
+};
+
+let db: Database | undefined;
+
+export function getDb() {
+	if (db) return db;
+	mkdirSync(dirname(DB_PATH), { recursive: true });
+	db = new Database(DB_PATH, { strict: true });
+	db.exec(`
+		PRAGMA journal_mode = WAL;
+		PRAGMA foreign_keys = ON;
+		CREATE TABLE IF NOT EXISTS models (
+			id INTEGER PRIMARY KEY,
+			source TEXT NOT NULL,
+			ref TEXT NOT NULL,
+			title TEXT NOT NULL,
+			revision TEXT,
+			dir TEXT NOT NULL UNIQUE,
+			description TEXT,
+			description_type TEXT,
+			meta TEXT NOT NULL DEFAULT '{}',
+			notes TEXT NOT NULL DEFAULT '',
+			tags TEXT NOT NULL DEFAULT '',
+			nsfw INTEGER NOT NULL DEFAULT 0,
+			status TEXT NOT NULL,
+			error TEXT,
+			gid TEXT,
+			created_at TEXT NOT NULL DEFAULT (datetime('now'))
+		);
+		CREATE TABLE IF NOT EXISTS files (
+			id INTEGER PRIMARY KEY,
+			model_id INTEGER NOT NULL REFERENCES models(id) ON DELETE CASCADE,
+			name TEXT NOT NULL,
+			size INTEGER NOT NULL DEFAULT 0,
+			sha256 TEXT,
+			url TEXT,
+			idx INTEGER,
+			quant TEXT NOT NULL,
+			selected INTEGER NOT NULL DEFAULT 0,
+			gid TEXT,
+			done_bytes INTEGER NOT NULL DEFAULT 0,
+			status TEXT NOT NULL DEFAULT 'new'
+		);
+		CREATE INDEX IF NOT EXISTS files_model ON files(model_id);
+		CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+	`);
+	return db;
+}
+
+export const DEFAULT_SETTINGS = {
+	seedRatio: 2,
+	speedLimitMbit: 500,
+	maxConcurrent: 3,
+	nsfwMode: 'blur' as 'hide' | 'blur' | 'show'
+};
+export type Settings = typeof DEFAULT_SETTINGS;
+
+export function getSettings(): Settings {
+	const rows = getDb().query('SELECT key, value FROM settings').all() as { key: string; value: string }[];
+	return { ...DEFAULT_SETTINGS, ...Object.fromEntries(rows.map((r) => [r.key, JSON.parse(r.value)])) };
+}
+
+export function saveSettings(s: Settings) {
+	const q = getDb().query('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)');
+	for (const [k, v] of Object.entries(s)) q.run(k, JSON.stringify(v));
+}
+
+export function getModel(id: number) {
+	return getDb().query('SELECT * FROM models WHERE id = ?').get(id) as Model | null;
+}
+
+export function getFiles(modelId: number) {
+	return getDb().query('SELECT * FROM files WHERE model_id = ? ORDER BY quant, name').all(modelId) as File[];
+}

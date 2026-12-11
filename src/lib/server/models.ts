@@ -50,12 +50,43 @@ async function savePreviews(modelId: number, dir: string, images: Resolved['imag
 	getDb().query('UPDATE models SET meta = ? WHERE id = ?').run(JSON.stringify({ ...JSON.parse(m.meta), images: saved }), modelId);
 }
 
+/** The same repo already added from the other site (HF <-> ModelScope), matched by owner/name. */
+function sameRepo(r: Resolved): Model | null {
+	if (r.source !== 'hf' && r.source !== 'modelscope') return null;
+	const id = r.ref.replace(/^[^:/]*:/, '').toLowerCase(); // modelscope refs start with "host:"
+	return getDb()
+		.query("SELECT * FROM models WHERE source != ? AND ((source = 'hf' AND lower(ref) = ?) OR (source = 'modelscope' AND lower(ref) LIKE '%:' || ?))")
+		.get(r.source, id, id) as Model | null;
+}
+
+/** A file can come from both sites only when it is surely the same: same name and size, and same sha256 if either site gives one. */
+export const sameFile = (a: { name: string; size: number; sha256: string | null }, b: { name: string; size: number; sha256: string | null }) =>
+	a.name === b.name && a.size > 0 && a.size === b.size && a.sha256?.toLowerCase() === b.sha256?.toLowerCase();
+
+/** Second site of a known repo: its URLs become mirrors of the matching files, so aria2 downloads from both. */
+function addMirror(m: Model, r: Resolved): number {
+	const meta = JSON.parse(m.meta);
+	const url = r.meta.url as string;
+	if (!(meta.mirrors ?? []).some((x: { url: string }) => x.url === url)) meta.mirrors = [...(meta.mirrors ?? []), { source: r.source, url, auth: Boolean(r.meta.auth) }];
+	const db = getDb();
+	db.query('UPDATE models SET meta = ? WHERE id = ?').run(JSON.stringify(meta), m.id);
+	const set = db.query('UPDATE files SET mirrors = ? WHERE id = ?');
+	for (const f of getFiles(m.id)) {
+		const other = r.files.find((o) => sameFile(f, o));
+		const list = new Set(f.mirrors?.split('\n').filter(Boolean));
+		if (other && !list.has(other.url)) set.run([...list, other.url].join('\n'), f.id);
+	}
+	return m.id;
+}
+
 export async function addLink(link: string): Promise<number> {
 	if (link.startsWith('magnet:')) {
 		const dn = new URLSearchParams(link.slice(link.indexOf('?'))).get('dn');
 		return addTorrent(dn ?? 'magnet', (dir) => aria2('addUri', [link], { dir }));
 	}
 	const r = await resolve(link);
+	const same = sameRepo(r);
+	if (same) return addMirror(same, r);
 	const { id, dir, existed } = insertModel(r, 'picking');
 	if (existed) return id;
 	insertFiles(id, r.files);
@@ -178,7 +209,9 @@ export function freeBytes() {
 
 async function addFile(m: Model, f: File) {
 	const { uri, header } = authOptions(m, f.url!);
-	const gid = await aria2('addUri', [uri], {
+	// mirrors only without a token header: aria2 would send it to every site
+	const mirrors = header || JSON.parse(m.meta).mirrors?.some((x: { auth: boolean }) => x.auth) ? [] : (f.mirrors?.split('\n').filter(Boolean) ?? []);
+	const gid = await aria2('addUri', [uri, ...mirrors], {
 		dir: modelPath(m),
 		out: f.name,
 		...(f.sha256 && { checksum: `sha-256=${f.sha256}` }),

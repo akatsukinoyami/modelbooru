@@ -70,6 +70,7 @@
 			{#if m.meta.base_model}<span class="chip">base: {[m.meta.base_model].flat().join(', ')}</span>{/if}
 			{#if m.revision}<span class="chip font-mono">{m.revision.slice(0, 12)}</span>{/if}
 			{#if m.meta.url}<a class="chip text-violet-300" href={m.meta.url} target="_blank" rel="noreferrer">source ↗</a>{/if}
+			{#each m.meta.mirrors ?? [] as x (x.url)}<a class="chip text-violet-300" href={x.url} target="_blank" rel="noreferrer" title="Files that match download from both sites">mirror: {x.source} ↗</a>{/each}
 		</div>
 	</div>
 	<div class="flex gap-2">
@@ -116,6 +117,7 @@
 										{:else}
 											<span class="break-all text-zinc-400">{f.name}</span>
 										{/if}
+										{#if f.mirrors}<span class="chip text-zinc-400" title="Downloads from {f.mirrors.split('\n').length + 1} sites at once">{f.mirrors.split('\n').length + 1} sites</span>{/if}
 										{#if isPickle(f.name)}<span class="chip bg-red-500/15 text-red-300" title="Pickle files can run code when loaded">pickle</span>{/if}
 										<span class="ml-auto whitespace-nowrap text-zinc-500">{size(f.size)} · {f.status}</span>
 									</li>

@@ -35,6 +35,7 @@ export type File = {
 	size: number;
 	sha256: string | null;
 	url: string | null;
+	mirrors: string | null; // more URLs of the same file (newline-separated), from another site
 	idx: number | null; // aria2 file index, torrent only
 	quant: string;
 	selected: number;
@@ -80,6 +81,7 @@ export function getDb() {
 			size INTEGER NOT NULL DEFAULT 0,
 			sha256 TEXT,
 			url TEXT,
+			mirrors TEXT,
 			idx INTEGER,
 			quant TEXT NOT NULL,
 			selected INTEGER NOT NULL DEFAULT 0,
@@ -93,6 +95,7 @@ export function getDb() {
 	// Databases made before kind/family/task existed
 	const cols = (db.query('PRAGMA table_info(models)').all() as { name: string }[]).map((c) => c.name);
 	if (!cols.includes('kind')) db.exec(`ALTER TABLE models ADD COLUMN kind TEXT NOT NULL DEFAULT 'model'; ALTER TABLE models ADD COLUMN family TEXT NOT NULL DEFAULT 'misc'; ALTER TABLE models ADD COLUMN task TEXT;`);
+	if (!(db.query('PRAGMA table_info(files)').all() as { name: string }[]).some((c) => c.name === 'mirrors')) db.exec('ALTER TABLE files ADD COLUMN mirrors TEXT');
 	// Files grouped by older rules: all mmproj in one group, GGUF without a quant in "other"
 	const fix = db.query('UPDATE files SET quant = ? WHERE id = ?');
 	for (const f of db.query("SELECT id, name FROM files WHERE quant = 'mmproj' OR (quant = 'other' AND name LIKE '%.gguf')").all() as { id: number; name: string }[]) fix.run(quantOf(f.name), f.id);

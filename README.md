@@ -48,4 +48,7 @@ Torrents wait in `torrents/t<time>/` until the file list is known. Previews go t
 
 Search: words match tags or title, `-word` excludes, `kind:lora family:gemma-3-12b-it task:text-to-image` filter by field.
 
+The same repo from Hugging Face and ModelScope is one model: the second link adds a mirror.
+Files with the same name, size and sha256 then download from both sites at once (not for gated HF repos: the token would go to both).
+
 Upload accepts `.torrent`, character cards (PNG or JSON, V1/V2/V3) and lorebooks (JSON).

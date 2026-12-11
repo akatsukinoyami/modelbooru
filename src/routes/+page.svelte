@@ -15,6 +15,17 @@
 	};
 	const families = $derived(Object.entries(Object.groupBy(data.models, (m) => m.family)));
 
+	// svelte-ignore state_referenced_locally -- only the first value: the buttons own it after that
+	let view = $state(data.view);
+	function setView(v: 'rows' | 'table') {
+		view = v;
+		document.cookie = `view=${v}; path=/; max-age=31536000; samesite=lax`;
+	}
+
+	const SITE_ICON: Record<string, string> = { torrent: '🧲', url: '🔗', upload: '⬆', local: '📁' };
+	type M = (typeof data.models)[number];
+	const avatarSrc = (m: M) => (m.author && (m.source === 'hf' || m.source === 'civitai') ? `/icons/${m.source}/${encodeURIComponent(m.author)}` : null);
+
 	let msg = $state('');
 	async function scan() {
 		msg = 'Scanning…';
@@ -24,6 +35,34 @@
 		);
 	}
 </script>
+
+{#snippet avatar(m: M)}
+	{@const src = avatarSrc(m)}
+	<span class="relative grid size-10 shrink-0 place-items-center rounded-lg bg-zinc-800 text-sm font-bold text-zinc-400 uppercase">
+		{(m.author ?? m.name).slice(0, 1)}
+		{#if src}<img {src} alt="" loading="lazy" class="absolute inset-0 size-full rounded-lg object-cover" onerror={(e) => e.currentTarget.remove()} />{/if}
+		<span class="absolute -right-1 -bottom-1 grid size-4 place-items-center rounded bg-zinc-950 text-[10px] leading-none" title={m.source}>
+			{#if SITE_ICON[m.source]}{SITE_ICON[m.source]}{:else}<img src="/icons/site/{m.source}" alt={m.source} class="size-3" />{/if}
+		</span>
+	</span>
+{/snippet}
+
+{#snippet cover(m: M)}
+	{#if m.cover && !(m.cover.nsfw && data.nsfwMode === 'hide')}
+		<span class="size-12 shrink-0 overflow-hidden rounded-md">
+			<img src="/files/{m.dir}/{m.cover.file}" alt="" loading="lazy" class="size-full object-cover" class:nsfw-blur={m.cover.nsfw && data.nsfwMode === 'blur'} />
+		</span>
+	{/if}
+{/snippet}
+
+{#snippet bar(p: (typeof progress)[number] | undefined, status: string)}
+	{#if p && p.total && status !== 'ready'}
+		<div class="mt-1 flex items-center gap-2 text-xs text-zinc-400">
+			<div class="flex-1"><Bar value={p.done} max={p.total} /></div>
+			<small>{size(p.done)} / {size(p.total)}{p.speed ? ` · ${size(p.speed)}/s` : ''}</small>
+		</div>
+	{/if}
+{/snippet}
 
 <div class="flex gap-6">
 	<aside class="hidden w-56 shrink-0 md:block">
@@ -56,61 +95,79 @@
 	</aside>
 
 	<div class="min-w-0 flex-1">
-		<form method="get" class="mb-5 flex gap-2">
-			<input class="input" name="q" value={data.q} placeholder="Search tags or title · -tag excludes · kind:lora family:gemma-3-12b-it task:text-to-image" aria-label="Search" />
-			<button class="btn">Search</button>
-		</form>
+		<div class="mb-5 flex gap-2">
+			<form method="get" class="flex flex-1 gap-2">
+				<input class="input" name="q" value={data.q} placeholder="Search tags or title · -tag excludes · kind:lora family:gemma-3-12b-it task:text-to-image" aria-label="Search" />
+				<button class="btn">Search</button>
+			</form>
+			<div class="flex" role="group" aria-label="View">
+				{#each [['rows', 'Rows'], ['table', 'Table']] as const as [v, label] (v)}
+					<button class="btn {view === v ? 'bg-zinc-700 text-zinc-50' : ''} {v === 'rows' ? 'rounded-r-none' : 'rounded-l-none border-l-0'}" aria-pressed={view === v} onclick={() => setView(v)}>{label}</button>
+				{/each}
+			</div>
+		</div>
 
-		{#each families as [family, models] (family)}
-			<section class="mb-8">
-				<h2 class="flex items-baseline gap-2">
-					<a href={toggle(`family:${family}`)} class="normal-case">{family}</a>
-					<span class="font-normal text-zinc-600">{models!.length}</span>
-				</h2>
-				<ul class="grid grid-cols-[repeat(auto-fill,minmax(190px,1fr))] gap-4">
-					{#each models! as m (m.id)}
-						{@const p = progress[m.id]}
-						{@const status = p?.status ?? m.status}
-						{@const hideCover = m.cover?.nsfw && data.nsfwMode === 'hide'}
-						<li class="group overflow-hidden rounded-xl border border-zinc-800 bg-zinc-900 transition hover:border-zinc-600">
-							<a href="/m/{m.id}" class="block text-zinc-200 hover:text-zinc-50">
-								<div class="relative aspect-[4/3] overflow-hidden bg-gradient-to-br from-zinc-800 to-zinc-900">
-									{#if m.cover && !hideCover}
-										<img
-											src="/files/{m.dir}/{m.cover.file}"
-											alt=""
-											loading="lazy"
-											class="h-full w-full object-cover transition group-hover:scale-105"
-											class:nsfw-blur={m.cover.nsfw && data.nsfwMode === 'blur'}
-										/>
-									{:else}
-										<div class="grid h-full place-items-center text-3xl font-black tracking-tight text-zinc-700 uppercase">{m.kind}</div>
-									{/if}
-									{#if status !== 'ready'}
-										<span class="chip absolute top-2 left-2 backdrop-blur {STATUS_COLOR[status] ?? ''}">{status}</span>
-									{/if}
-								</div>
-								<div class="flex flex-col gap-1.5 p-3">
-									<b class="line-clamp-2 text-sm leading-snug font-medium break-words">{m.title}</b>
-									<div class="flex flex-wrap gap-1">
-										<span class="chip {KIND_COLOR[m.kind] ?? KIND_COLOR.other}">{m.kind}</span>
-										{#if m.task}<span class="chip">{m.task}</span>{/if}
-										<span class="chip text-zinc-500">{m.source}</span>
-									</div>
-									{#if p && p.total && status !== 'ready'}
-										<Bar value={p.done} max={p.total} />
-										<small class="text-xs text-zinc-400">{size(p.done)} / {size(p.total)}{p.speed ? ` · ${size(p.speed)}/s` : ''}</small>
-									{/if}
-								</div>
-							</a>
-						</li>
-					{/each}
-				</ul>
-			</section>
-		{:else}
+		{#snippet familyName(family: string, n: number)}
+			<a href={toggle(`family:${family}`)} class="normal-case">{family}</a>
+			<span class="font-normal text-zinc-600">{n}</span>
+		{/snippet}
+		{#if !families.length}
 			<div class="panel py-16 text-center text-zinc-400">
 				{data.q ? 'Nothing found.' : 'No models yet. Paste a link at the top.'}
 			</div>
-		{/each}
+		{:else if view === 'rows'}
+			{#each families as [family, models] (family)}
+				<section class="mb-6">
+					<h2 class="flex items-baseline gap-2">{@render familyName(family, models!.length)}</h2>
+					<ul class="grid gap-2 lg:grid-cols-2">
+						{#each models! as m (m.id)}
+							{@const p = progress[m.id]}
+							{@const status = p?.status ?? m.status}
+							<li>
+								<a href="/m/{m.id}" class="flex items-center gap-3 rounded-lg border border-zinc-800 bg-zinc-900 p-2.5 text-zinc-200 transition hover:border-zinc-600 hover:text-zinc-50">
+									{@render avatar(m)}
+									<div class="flex min-w-0 flex-1 flex-col gap-1">
+										<b class="truncate text-sm font-medium" title={m.title}>{m.name}</b>
+										<div class="flex flex-wrap items-center gap-1 text-xs text-zinc-500">
+											<span class="chip {KIND_COLOR[m.kind] ?? KIND_COLOR.other}">{m.kind}</span>
+											{#if m.task}<span class="chip">{m.task}</span>{/if}
+											{#if status !== 'ready'}<span class="chip {STATUS_COLOR[status] ?? ''}">{status}</span>{/if}
+											{#if m.author}<span class="truncate">{m.author}</span>{/if}
+										</div>
+										{@render bar(p, status)}
+									</div>
+									{@render cover(m)}
+								</a>
+							</li>
+						{/each}
+					</ul>
+				</section>
+			{/each}
+		{:else}
+			<div class="overflow-x-auto rounded-lg border border-zinc-800">
+				<table class="w-full text-sm">
+					<thead class="bg-zinc-900 text-left text-xs text-zinc-500 uppercase">
+						<tr><th class="w-14 p-2"></th><th class="p-2">Name</th><th class="p-2">Author</th><th class="p-2">Kind</th><th class="p-2">Task</th><th class="w-48 p-2">Status</th></tr>
+					</thead>
+					{#each families as [family, models] (family)}
+						<tbody>
+							<tr class="border-t border-zinc-800 bg-zinc-900/60"><th colspan="6" class="p-2 text-left"><h2 class="mb-0 flex items-baseline gap-2">{@render familyName(family, models!.length)}</h2></th></tr>
+							{#each models! as m (m.id)}
+								{@const p = progress[m.id]}
+								{@const status = p?.status ?? m.status}
+								<tr class="border-t border-zinc-800 hover:bg-zinc-900">
+									<td class="p-2">{@render avatar(m)}</td>
+									<td class="max-w-md p-2"><a href="/m/{m.id}" class="block truncate text-zinc-200 hover:text-zinc-50" title={m.title}>{m.name}</a></td>
+									<td class="p-2 whitespace-nowrap text-zinc-400">{m.author ?? ''}</td>
+									<td class="p-2"><span class="chip {KIND_COLOR[m.kind] ?? KIND_COLOR.other}">{m.kind}</span></td>
+									<td class="p-2 whitespace-nowrap text-zinc-400">{m.task ?? ''}</td>
+									<td class="p-2"><span class="chip {STATUS_COLOR[status] ?? ''}">{status}</span>{@render bar(p, status)}</td>
+								</tr>
+							{/each}
+						</tbody>
+					{/each}
+				</table>
+			</div>
+		{/if}
 	</div>
 </div>

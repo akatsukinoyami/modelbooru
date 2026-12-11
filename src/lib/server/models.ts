@@ -82,7 +82,7 @@ export async function addUpload(name: string, base64: string) {
 			variant: seg(c.title),
 			description: c.description,
 			description_type: 'markdown',
-			meta: file.endsWith('.png') ? { images: [{ file, nsfw: c.tags.some((t) => /nsfw/i.test(t)) }] } : {},
+			meta: { creator: c.creator ? { name: c.creator } : null, ...(file.endsWith('.png') && { images: [{ file, nsfw: c.tags.some((t) => /nsfw/i.test(t)) }] }) },
 			tags: c.tags.map((t) => t.toLowerCase().trim().replace(/\s+/g, '_')),
 			nsfw: c.tags.some((t) => /nsfw/i.test(t))
 		},

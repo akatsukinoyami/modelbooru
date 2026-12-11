@@ -14,7 +14,8 @@ test.each([
 	['mmproj-model-f16.gguf', 'mmproj F16'],
 	['mmproj-BF16.gguf', 'mmproj BF16'],
 	['mmproj.gguf', 'mmproj'],
-	['Qwen2-VL-7B.gguf', 'other'],
+	['Qwen2-VL-7B.gguf', 'Qwen2-VL-7B'],
+	['sub/Qwen4-35B-Mix-31G-00001-of-00002.gguf', 'Qwen4-35B-Mix-31G'],
 	['config.json', 'other'],
 	['model-00001-of-00004.safetensors', 'other']
 ])('%s -> %s', (name, quant) => expect(quantOf(name)).toBe(quant));

@@ -107,7 +107,8 @@ async function resolveCivitai(url: URL): Promise<Resolved> {
 			type: m.type,
 			base_model: v.baseModel,
 			trigger_words: v.trainedWords ?? [],
-			allow_commercial_use: m.allowCommercialUse
+			allow_commercial_use: m.allowCommercialUse,
+			creator: m.creator ? { name: m.creator.username, image: m.creator.image ?? null } : null
 		},
 		tags: [...(m.tags ?? []), m.type, v.baseModel].filter(Boolean).map(tag),
 		nsfw: Boolean(m.nsfw),

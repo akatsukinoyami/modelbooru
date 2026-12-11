@@ -3,7 +3,7 @@ import { getDb, getSettings, type Model } from '#lib/server/db.ts';
 const FIELDS = ['kind', 'family', 'task', 'source', 'status'] as const;
 
 /** Booru-style search: every word must match a tag or the title; "-word" excludes; "kind:lora" matches a field. */
-export function load({ url }) {
+export function load({ url, cookies }) {
 	const q = url.searchParams.get('q') ?? '';
 	const where: string[] = [];
 	const args: string[] = [];
@@ -22,15 +22,25 @@ export function load({ url }) {
 	const db = getDb();
 	const models = db
 		.query(
-			`SELECT id, title, source, status, kind, family, task, tags, nsfw, meta, dir FROM models ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY family, id DESC`
+			`SELECT id, ref, title, source, status, kind, family, task, tags, nsfw, meta, dir FROM models ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY family, id DESC`
 		)
-		.all(...args) as Pick<Model, 'id' | 'title' | 'source' | 'status' | 'kind' | 'family' | 'task' | 'tags' | 'nsfw' | 'meta' | 'dir'>[];
+		.all(...args) as Pick<Model, 'id' | 'ref' | 'title' | 'source' | 'status' | 'kind' | 'family' | 'task' | 'tags' | 'nsfw' | 'meta' | 'dir'>[];
 	const facet = (f: 'kind' | 'family' | 'task') =>
 		db.query(`SELECT ${f} AS value, count(*) AS n FROM models WHERE ${f} IS NOT NULL GROUP BY ${f} ORDER BY n DESC, ${f}`).all() as { value: string; n: number }[];
 	return {
 		q,
 		nsfwMode: getSettings().nsfwMode,
 		facets: { kind: facet('kind'), task: facet('task'), family: facet('family') },
-		models: models.map(({ meta, ...m }) => ({ ...m, cover: (JSON.parse(meta).images?.[0] ?? null) as { file: string; nsfw: boolean } | null }))
+		view: cookies.get('view') === 'table' ? 'table' : 'rows',
+		models: models.map(({ meta, ...m }) => {
+			const j = JSON.parse(meta);
+			const author: string | null = m.source === 'hf' || m.source === 'modelscope' ? m.ref.replace(/^[^:/]*:/, '').split('/')[0] /* modelscope refs start with "host:" */ : (j.creator?.name ?? null);
+			return {
+				...m,
+				author,
+				name: author && m.title.startsWith(`${author}/`) ? m.title.slice(author.length + 1) : m.title,
+				cover: (j.images?.[0] ?? null) as { file: string; nsfw: boolean } | null
+			};
+		})
 	};
 }

@@ -2,8 +2,8 @@
 # Copies the project to the server and rebuilds the containers.
 # Usage: ./push.sh            (HOST=other ./push.sh for another ssh host alias, DIR=... for another folder)
 set -eu
-HOST="${HOST:-amiya}"
-DIR="${DIR:-/DATA/AppData/modelBooru}"
+HOST="${HOST:-asuka}"
+DIR="${DIR:-/volume1/configs/modelbooru}"
 cd "$(dirname "$0")"
 
 # the server has no rsync: send a tar stream over ssh.

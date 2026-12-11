@@ -19,7 +19,7 @@ Torrents need port 6881 (TCP and UDP) open.
 
 ## Deploy
 
-`./push.sh` copies the project to `amiya:/DATA/AppData/modelBooru` (the `amiya` ssh alias) (tar over ssh; `HOST`, `DIR` to change)
+`./push.sh` copies the project to `asuka:/volume1/configs/modelbooru` (the `asuka` ssh alias) (tar over ssh; `HOST`, `DIR` to change)
 and runs `docker compose up -d --build` there. It never touches `data/`, `models/` and `.env` on the server:
 put `ARIA2_SECRET=...` (and `MODELS_DIR=` for a NAS mount, tokens, `PORT`) in that `.env`.
 

@@ -63,13 +63,31 @@ function sameRepo(r: Resolved): Model | null {
 export const sameFile = (a: { name: string; size: number; sha256: string | null }, b: { name: string; size: number; sha256: string | null }) =>
 	a.name === b.name && a.size > 0 && a.size === b.size && a.sha256?.toLowerCase() === b.sha256?.toLowerCase();
 
+/** A torrent gives no sha256: a big file with the same name and size is the surest match it allows. */
+export const sameBigFile = (a: { name: string; size: number }, b: { name: string; size: number }) =>
+	a.size >= 10 * 2 ** 20 && a.size === b.size && basename(a.name) === basename(b.name);
+
+/** A model (torrent or not, as `torrent` says) that has a big file of the list. */
+function sameContent(files: { name: string; size: number }[], torrent: boolean): Model | null {
+	const q = getDb().query(`SELECT f.name AS file, m.* FROM files f JOIN models m ON m.id = f.model_id WHERE m.source ${torrent ? '=' : '!='} 'torrent' AND f.size = ?`);
+	for (const f of files) {
+		const hit = (q.all(f.size) as (Model & { file: string })[]).find((r) => sameBigFile(f, { name: r.file, size: f.size }));
+		if (hit) return hit;
+	}
+	return null;
+}
+
+/** Adds a link to the model's sources (shown on the card and the page). */
+function linkMirror(m: Model, x: { source: string; url: string; auth: boolean; from?: number }) {
+	const meta = JSON.parse(m.meta);
+	if (!(meta.mirrors ?? []).some((y: { url: string }) => y.url === x.url)) meta.mirrors = [...(meta.mirrors ?? []), x];
+	getDb().query('UPDATE models SET meta = ? WHERE id = ?').run(JSON.stringify(meta), m.id);
+}
+
 /** Second site of a known repo: its URLs become mirrors of the matching files, so aria2 downloads from both. */
 function addMirror(m: Model, r: Resolved): number {
-	const meta = JSON.parse(m.meta);
-	const url = r.meta.url as string;
-	if (!(meta.mirrors ?? []).some((x: { url: string }) => x.url === url)) meta.mirrors = [...(meta.mirrors ?? []), { source: r.source, url, auth: Boolean(r.meta.auth) }];
+	linkMirror(m, { source: r.source, url: r.meta.url as string, auth: Boolean(r.meta.auth) });
 	const db = getDb();
-	db.query('UPDATE models SET meta = ? WHERE id = ?').run(JSON.stringify(meta), m.id);
 	const set = db.query('UPDATE files SET mirrors = ? WHERE id = ?');
 	for (const f of getFiles(m.id)) {
 		const other = r.files.find((o) => sameFile(f, o));
@@ -85,7 +103,7 @@ export async function addLink(link: string): Promise<number> {
 		return addTorrent(dn ?? 'magnet', (dir) => aria2('addUri', [link], { dir }));
 	}
 	const r = await resolve(link);
-	const same = sameRepo(r);
+	const same = sameRepo(r) ?? sameContent(r.files, true);
 	if (same) return addMirror(same, r);
 	const { id, dir, existed } = insertModel(r, 'picking');
 	if (existed) return id;
@@ -148,13 +166,18 @@ async function addTorrent(title: string, add: (dir: string) => Promise<string>) 
 
 /** After metadata is known: the torrent waits paused (pause-metadata) so the user can pick files. */
 async function loadTorrentFiles(m: Model, gid: string) {
-	const s = await aria2('tellStatus', gid, ['files', 'bittorrent']);
+	const s = await aria2('tellStatus', gid, ['files', 'bittorrent', 'infoHash']);
 	const dir = modelPath(m);
-	insertFiles(
-		m.id,
-		s.files.map((f: any) => ({ name: relative(dir, f.path), size: Number(f.length), idx: Number(f.index) }))
-	);
+	const files = s.files.map((f: any) => ({ name: relative(dir, f.path), size: Number(f.length), idx: Number(f.index) }));
 	const title = s.bittorrent?.info?.name ?? m.title;
+	const same = sameContent(files, false);
+	if (same) {
+		// Nothing is downloaded yet (paused): the torrent becomes a source of the known model, its own entry goes
+		linkMirror(same, { source: 'torrent', url: `magnet:?xt=urn:btih:${s.infoHash}&dn=${encodeURIComponent(title)}`, auth: false, from: m.id });
+		getDb().query('UPDATE models SET gid = ? WHERE id = ?').run(gid, m.id);
+		return remove(m.id);
+	}
+	insertFiles(m.id, files);
 	getDb().query("UPDATE models SET gid = ?, title = ?, status = 'picking' WHERE id = ?").run(gid, title, m.id);
 	await classify(m.id, { kind: 'model', family: familyOf(title), task: null }, seg(title));
 }

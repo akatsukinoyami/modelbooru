@@ -1,4 +1,4 @@
-import { error } from '@sveltejs/kit';
+import { error, redirect } from '@sveltejs/kit';
 import { marked } from 'marked';
 import { getDb, getFiles, getModel, getSettings, type Model } from '#lib/server/db.ts';
 import { freeBytes } from '#lib/server/models.ts';
@@ -16,7 +16,12 @@ ${body}`;
 
 export function load({ params }) {
 	const model = getModel(Number(params.id));
-	if (!model) error(404, 'Model not found');
+	if (!model) {
+		// a torrent that turned out to be a mirror: go to the model it joined
+		const to = getDb().query("SELECT m.id FROM models m, json_each(m.meta, '$.mirrors') x WHERE x.value ->> 'from' = ?").get(Number(params.id)) as { id: number } | null;
+		if (to) redirect(307, `/m/${to.id}`);
+		error(404, 'Model not found');
+	}
 	const meta = JSON.parse(model.meta);
 	return {
 		model: { ...model, meta, description: null },

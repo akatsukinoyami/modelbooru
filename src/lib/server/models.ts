@@ -6,6 +6,7 @@ import { readCard } from './cards';
 import { aria2 } from './aria2';
 import { getDb, getFiles, getModel, getSettings, MODELS_DIR, type File, type Model } from './db';
 import { authOptions, resolve, type Resolved } from './sources';
+import { samePieces } from './torrent';
 
 const ROOT = resolvePath(MODELS_DIR);
 export const modelPath = (m: Pick<Model, 'dir'>) => join(ROOT, m.dir);
@@ -322,22 +323,24 @@ async function readdTorrent(m: Model, paused = false) {
 /**
  * Seeds the model's torrent mirror from its downloaded files: hard links in .seed/ give aria2 the torrent's layout
  * (no copy), check-integrity verifies them, select-file keeps the other torrent files out. Ratio: the global seed-ratio.
- * shortcut: files match by name and size only; a different file with the same name and size would get the torrent's
- * pieces written into it. Hard links need a filesystem (NAS share) that has them, else the model shows the error.
+ * Files match by name and size; sample piece hashes must match too, else aria2 would write the torrent's data
+ * into a different file through the hard link. Hard links need a filesystem (NAS share) that has them, else the model shows the error.
  */
 async function seed(m: Model) {
 	const dir = join(modelPath(m), '.seed');
 	const plan = (JSON.parse(m.meta).mirrors as { seed?: SeedPlan }[]).find((x) => x.seed)!.seed!;
+	const torrentFile = readFileSync(join(dir, 'source.torrent'));
 	const done = new Set(getFiles(m.id).filter((f) => f.status === 'done').map((f) => f.name));
-	const use = plan.filter((p) => done.has(p.file));
-	if (!use.length) return;
+	const ready = plan.filter((p) => done.has(p.file));
+	if (!ready.length) return; // none of its files downloaded (yet)
+	const use = ready.filter((p) => samePieces(torrentFile, p.idx, join(modelPath(m), p.file)));
+	if (!use.length) return stopSeed(m, 'the torrent files differ from the downloaded ones');
 	for (const p of use) {
 		const to = join(dir, p.path);
 		mkdirSync(dirname(to), { recursive: true });
 		if (!existsSync(to)) linkSync(join(modelPath(m), p.file), to);
 	}
-	const torrent = readFileSync(join(dir, 'source.torrent')).toString('base64');
-	const gid = await aria2('addTorrent', torrent, [], { dir, 'select-file': use.map((p) => p.idx).join(','), 'check-integrity': 'true' });
+	const gid = await aria2('addTorrent', torrentFile.toString('base64'), [], { dir, 'select-file': use.map((p) => p.idx).join(','), 'check-integrity': 'true' });
 	getDb().query('UPDATE models SET gid = ?, error = NULL WHERE id = ?').run(gid, m.id);
 }
 

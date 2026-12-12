@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, statfsSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, statfsSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve as resolvePath } from 'node:path';
 import { familyOf, KINDS, seg, type Kind } from '#lib/classify.ts';
 import { quantOf } from '#lib/quant.ts';
@@ -77,8 +77,16 @@ function sameContent(files: { name: string; size: number }[], torrent: boolean):
 	return null;
 }
 
+/** Torrent files that are a model file (sameBigFile): aria2 index, path inside the torrent dir, model file name. */
+export const seedPlan = (torrent: { name: string; size: number; idx: number }[], files: { name: string; size: number }[]) =>
+	torrent.flatMap((t) => {
+		const f = files.find((f) => sameBigFile(t, f));
+		return f ? [{ idx: t.idx, path: t.name, file: f.name }] : [];
+	});
+type SeedPlan = ReturnType<typeof seedPlan>;
+
 /** Adds a link to the model's sources (shown on the card and the page). */
-function linkMirror(m: Model, x: { source: string; url: string; auth: boolean; from?: number }) {
+function linkMirror(m: Model, x: { source: string; url: string; auth: boolean; from?: number; seed?: SeedPlan }) {
 	const meta = JSON.parse(m.meta);
 	if (!(meta.mirrors ?? []).some((y: { url: string }) => y.url === x.url)) meta.mirrors = [...(meta.mirrors ?? []), x];
 	getDb().query('UPDATE models SET meta = ? WHERE id = ?').run(JSON.stringify(meta), m.id);
@@ -172,8 +180,17 @@ async function loadTorrentFiles(m: Model, gid: string) {
 	const title = s.bittorrent?.info?.name ?? m.title;
 	const same = sameContent(files, false);
 	if (same) {
-		// Nothing is downloaded yet (paused): the torrent becomes a source of the known model, its own entry goes
-		linkMirror(same, { source: 'torrent', url: `magnet:?xt=urn:btih:${s.infoHash}&dn=${encodeURIComponent(title)}`, auth: false, from: m.id });
+		// Nothing is downloaded yet (paused): the torrent becomes a source of the known model, its own entry goes.
+		// Its .torrent moves to <model>/.seed/: sync() seeds it from the model's files once they are downloaded.
+		// shortcut: one seeding torrent per model (the first with a saved .torrent); later ones are only links
+		const seedDir = join(modelPath(same), '.seed');
+		const t = readdirSync(dir).find((n) => n.endsWith('.torrent'));
+		const plan = t && !existsSync(seedDir) ? seedPlan(files, getFiles(same.id)) : undefined;
+		if (plan) {
+			mkdirSync(seedDir, { recursive: true });
+			renameSync(join(dir, t!), join(seedDir, 'source.torrent'));
+		}
+		linkMirror(same, { source: 'torrent', url: `magnet:?xt=urn:btih:${s.infoHash}&dn=${encodeURIComponent(title)}`, auth: false, from: m.id, seed: plan });
 		getDb().query('UPDATE models SET gid = ? WHERE id = ?').run(gid, m.id);
 		return remove(m.id);
 	}
@@ -200,7 +217,7 @@ export async function classify(id: number, c: { kind: string; family: string; ta
 		if (existsSync(to)) throw new Error(`${dir} already exists on disk`);
 		// aria2 keeps a torrent's file paths once metadata is known (changeOption dir has no effect):
 		// take it out, move, then add it again from the saved .torrent while picking. A seeding torrent stops.
-		if (m.source === 'torrent' && m.gid) {
+		if (m.gid) { // a non-torrent model's gid is its seeding torrent mirror: sync() seeds it again from the new folder
 			await aria2('forceRemove', m.gid).catch(() => {});
 			await aria2('removeDownloadResult', m.gid).catch(() => {});
 			getDb().query('UPDATE models SET gid = NULL WHERE id = ?').run(id);
@@ -302,6 +319,35 @@ async function readdTorrent(m: Model, paused = false) {
 	for (const f of selected) getDb().query("UPDATE files SET gid = ?, status = CASE status WHEN 'done' THEN 'done' ELSE 'downloading' END WHERE id = ?").run(gid, f.id);
 }
 
+/**
+ * Seeds the model's torrent mirror from its downloaded files: hard links in .seed/ give aria2 the torrent's layout
+ * (no copy), check-integrity verifies them, select-file keeps the other torrent files out. Ratio: the global seed-ratio.
+ * shortcut: files match by name and size only; a different file with the same name and size would get the torrent's
+ * pieces written into it. Hard links need a filesystem (NAS share) that has them, else the model shows the error.
+ */
+async function seed(m: Model) {
+	const dir = join(modelPath(m), '.seed');
+	const plan = (JSON.parse(m.meta).mirrors as { seed?: SeedPlan }[]).find((x) => x.seed)!.seed!;
+	const done = new Set(getFiles(m.id).filter((f) => f.status === 'done').map((f) => f.name));
+	const use = plan.filter((p) => done.has(p.file));
+	if (!use.length) return;
+	for (const p of use) {
+		const to = join(dir, p.path);
+		mkdirSync(dirname(to), { recursive: true });
+		if (!existsSync(to)) linkSync(join(modelPath(m), p.file), to);
+	}
+	const torrent = readFileSync(join(dir, 'source.torrent')).toString('base64');
+	const gid = await aria2('addTorrent', torrent, [], { dir, 'select-file': use.map((p) => p.idx).join(','), 'check-integrity': 'true' });
+	getDb().query('UPDATE models SET gid = ?, error = NULL WHERE id = ?').run(gid, m.id);
+}
+
+/** Seeding ended (ratio reached) or failed: the seed folder (hard links and .torrent) goes, model files stay. */
+async function stopSeed(m: Model, error: string | null) {
+	await aria2('removeDownloadResult', m.gid).catch(() => {});
+	rmSync(join(modelPath(m), '.seed'), { recursive: true, force: true });
+	getDb().query('UPDATE models SET gid = NULL, error = ? WHERE id = ?').run(error && `Seeding stopped: ${error}`, m.id);
+}
+
 export async function remove(id: number) {
 	const m = getModel(id);
 	if (!m) return;
@@ -362,6 +408,15 @@ export async function sync() {
 					? 'downloading'
 					: 'paused';
 		db.query('UPDATE models SET status = ? WHERE id = ?').run(status, id);
+	}
+
+	// Downloaded models with a torrent mirror: seed it (again after aria2 lost it) until the ratio is reached
+	const seeds = db.query("SELECT * FROM models WHERE source != 'torrent' AND status = 'ready' AND EXISTS (SELECT 1 FROM json_each(meta, '$.mirrors') WHERE value ->> 'seed' IS NOT NULL)").all() as Model[];
+	for (const m of seeds) {
+		if (!existsSync(join(modelPath(m), '.seed'))) continue; // seeded already
+		const s = m.gid && (await aria2('tellStatus', m.gid, ['status', 'errorMessage']).catch(() => null));
+		if (!s) await seed(m).catch((e) => db.query('UPDATE models SET error = ? WHERE id = ?').run(`Seeding: ${e.message}`, m.id));
+		else if (s.status === 'complete' || s.status === 'error' || s.status === 'removed') await stopSeed(m, s.errorMessage || null);
 	}
 }
 

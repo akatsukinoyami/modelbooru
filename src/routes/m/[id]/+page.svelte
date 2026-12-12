@@ -74,6 +74,7 @@
 			{#if m.revision}<span class="chip font-mono">{m.revision.slice(0, 12)}</span>{/if}
 			{#if m.meta.url}<a class="chip text-violet-300" href={m.meta.url} target="_blank" rel="noreferrer">source ↗</a>{/if}
 			{#each m.meta.mirrors ?? [] as x (x.url)}<a class="chip text-violet-300" href={x.url} target="_blank" rel="noreferrer" title={x.source === 'torrent' ? 'The same files as a torrent' : 'Files that match download from both sites'}>mirror: {x.source} ↗</a>{/each}
+			{#if m.source !== 'torrent' && m.gid}<span class="chip text-emerald-300" title="The torrent mirror seeds from these files">seeding</span>{/if}
 		</div>
 	</div>
 	<div class="flex gap-2">

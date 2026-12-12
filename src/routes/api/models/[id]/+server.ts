@@ -1,6 +1,6 @@
 import { error, json } from '@sveltejs/kit';
 import { getDb } from '#lib/server/db.ts';
-import { classify, pause, remove, resume, start } from '#lib/server/models.ts';
+import { classify, pause, remove, resume, start, stopSeeding } from '#lib/server/models.ts';
 
 const run = async (f: () => Promise<unknown>) => {
 	try {
@@ -11,13 +11,14 @@ const run = async (f: () => Promise<unknown>) => {
 	}
 };
 
-/** Body: { action: 'start', fileIds } | { action: 'pause' } | { action: 'resume' } */
+/** Body: { action: 'start', fileIds } | { action: 'pause' } | { action: 'resume' } | { action: 'unseed' } */
 export async function POST({ params, request }) {
 	const id = Number(params.id);
 	const { action, fileIds } = await request.json();
 	if (action === 'start') return run(() => start(id, (fileIds ?? []).map(Number)));
 	if (action === 'pause') return run(() => pause(id));
 	if (action === 'resume') return run(() => resume(id));
+	if (action === 'unseed') return run(() => stopSeeding(id));
 	error(400, 'Unknown action');
 }
 

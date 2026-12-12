@@ -3,12 +3,14 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { api } from '#lib/api.ts';
-	import { listen } from '#lib/progress.svelte.ts';
+	import { api, size } from '#lib/api.ts';
+	import { listen, progress } from '#lib/progress.svelte.ts';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
 	onMount(listen);
+	const down = $derived(Object.values(progress).reduce((s, p) => s + p.speed, 0));
+	const up = $derived(Object.values(progress).reduce((s, p) => s + (p.seed?.up ?? 0), 0));
 
 	let link = $state('');
 	let err = $state('');
@@ -53,6 +55,7 @@
 				Upload <input type="file" accept=".torrent,.png,.json" onchange={upload} hidden />
 			</label>
 		</form>
+		{#if down || up}<span class="text-xs whitespace-nowrap text-zinc-400" title="Total download / upload speed">↓ {size(down)}/s · ↑ {size(up)}/s</span>{/if}
 		<nav class="flex gap-1">
 			<a href="/" class="rounded-lg px-3 py-1.5 {page.url.pathname === '/' ? 'bg-zinc-800 text-zinc-50' : 'text-zinc-400'}">Library</a>
 			<a href="/settings" class="rounded-lg px-3 py-1.5 {page.url.pathname === '/settings' ? 'bg-zinc-800 text-zinc-50' : 'text-zinc-400'}">Settings</a>

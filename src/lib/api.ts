@@ -11,4 +11,6 @@ export async function api(method: string, url: string, body?: unknown) {
 
 export const size = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(2)} GB` : `${(n / 1e6).toFixed(1)} MB`);
 
-export type Progress = { id: number; status: string; error: string | null; total: number; done: number; speed: number };
+/** A finished model whose torrent still uploads. target: the seed ratio, 0 = no end. */
+export type Seed = { up: number; uploaded: number; size: number; peers: number; target: number };
+export type Progress = { id: number; status: string; error: string | null; total: number; done: number; speed: number; seed: Seed | null };

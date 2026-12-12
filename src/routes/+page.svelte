@@ -136,6 +136,7 @@
 											<span class="chip {KIND_COLOR[m.kind] ?? KIND_COLOR.other}">{m.kind}</span>
 											{#if m.task}<span class="chip">{m.task}</span>{/if}
 											{#if status !== 'ready'}<span class="chip {STATUS_COLOR[status] ?? ''}">{status}</span>{/if}
+											{#if p?.seed}<span class="chip text-emerald-300" title="Seeding">↑</span>{/if}
 											{#if m.author}<span class="truncate">{m.author}</span>{/if}
 										</div>
 										{@render bar(p, status)}
@@ -165,7 +166,7 @@
 									<td class="p-2 whitespace-nowrap text-zinc-400">{m.author ?? ''}</td>
 									<td class="p-2"><span class="chip {KIND_COLOR[m.kind] ?? KIND_COLOR.other}">{m.kind}</span></td>
 									<td class="p-2 whitespace-nowrap text-zinc-400">{m.task ?? ''}</td>
-									<td class="p-2"><span class="chip {STATUS_COLOR[status] ?? ''}">{status}</span>{@render bar(p, status)}</td>
+									<td class="p-2"><span class="chip {STATUS_COLOR[status] ?? ''}">{status}</span>{#if p?.seed}<span class="chip ml-1 text-emerald-300" title="Seeding">↑</span>{/if}{@render bar(p, status)}</td>
 								</tr>
 							{/each}
 						</tbody>

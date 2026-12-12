@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, statfsSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve as resolvePath } from 'node:path';
 import { familyOf, KINDS, seg, type Kind } from '#lib/classify.ts';
+import type { Seed } from '#lib/api.ts';
 import { quantOf } from '#lib/quant.ts';
 import { readCard } from './cards';
 import { aria2 } from './aria2';
@@ -13,6 +14,7 @@ export const modelPath = (m: Pick<Model, 'dir'>) => join(ROOT, m.dir);
 
 /** Live download speed per model id, bytes/s. Kept in memory only. */
 export const speeds = new Map<number, number>();
+export const seeding = new Map<number, Seed>();
 
 type NewModel = Omit<Resolved, 'files' | 'images'> & { dir?: string };
 
@@ -428,6 +430,27 @@ export async function sync() {
 		db.query('UPDATE models SET status = ? WHERE id = ?').run(status, id);
 	}
 
+	// Finished models whose torrent still runs: upload stats; seed ratio reached or torrent gone -> stop
+	const target = getSettings().seedRatio;
+	const live = new Set<number>();
+	for (const m of db.query("SELECT * FROM models WHERE gid IS NOT NULL AND status = 'ready'").all() as Model[]) {
+		const s = await aria2('tellStatus', m.gid, ['status', 'uploadSpeed', 'uploadLength', 'completedLength', 'connections']).catch((e) =>
+			/not found/i.test(e.message) ? { status: 'removed' } : null // aria2 down: keep the gid, try again
+		);
+		if (s?.status === 'active') {
+			seeding.set(m.id, { up: Number(s.uploadSpeed), uploaded: Number(s.uploadLength), size: Number(s.completedLength), peers: Number(s.connections), target });
+			live.add(m.id);
+		} else if (s && s.status !== 'paused') await stopSeeding(m.id);
+	}
+	for (const id of seeding.keys()) if (!live.has(id)) seeding.delete(id);
+}
+
+/** Ends the upload; the files stay. Start (more files) adds the torrent again. */
+export async function stopSeeding(id: number) {
+	const m = getModel(id);
+	if (m?.gid) for (const method of ['forceRemove', 'removeDownloadResult']) await aria2(method, m.gid).catch(() => {});
+	getDb().query('UPDATE models SET gid = NULL WHERE id = ?').run(id);
+	seeding.delete(id);
 }
 
 export async function applySettings() {

@@ -26,3 +26,4 @@ vite.config.ts.timestamp-*
 # App data
 /data
 /models
+.claude/worktrees/

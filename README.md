@@ -48,6 +48,7 @@ Torrents wait in `torrents/t<time>/` until the file list is known. Previews go t
 
 Search: words match tags or title, `-word` excludes, `kind:lora family:gemma-3-12b-it task:text-to-image` filter by field.
 
+Text in the link field (not a link) searches Hugging Face and ModelScope at once. Tick results and add them together; a repo on both sites is added from both.
 The same repo from Hugging Face and ModelScope is one model: the second link adds a mirror.
 A torrent with a big file (10 MiB or more) of the same name and size as a known model is a mirror too: it is only shown as a source, files still download from one place.
 Files with the same name, size and sha256 then download from both sites at once (not for gated HF repos: the token would go to both).

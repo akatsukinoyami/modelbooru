@@ -46,9 +46,9 @@
 <header class="sticky top-0 z-10 border-b border-zinc-800 bg-zinc-950/85 backdrop-blur">
 	<div class="mx-auto flex max-w-screen-2xl flex-wrap items-center gap-3 px-4 py-2.5">
 		<a href="/" class="text-base font-bold tracking-tight text-zinc-50">model<span class="text-violet-400">Booru</span></a>
-		<form class="flex min-w-72 flex-1 gap-2" onsubmit={(e) => (e.preventDefault(), add({ link }))}>
-			<input class="input" bind:value={link} placeholder="Paste a Hugging Face / ModelScope / Civitai / direct link or magnet" required aria-label="Model link" />
-			<button class="btn btn-primary" disabled={busy}>{busy ? 'Adding…' : 'Add'}</button>
+		<form class="flex min-w-72 flex-1 gap-2" onsubmit={(e) => (e.preventDefault(), /^(https?|magnet):/i.test(link.trim()) ? add({ link }) : goto(`/search?q=${encodeURIComponent(link.trim())}`))}>
+			<input class="input" bind:value={link} placeholder="Search Hugging Face + ModelScope, or paste a link / magnet" required aria-label="Model link" />
+			<button class="btn btn-primary" disabled={busy}>{busy ? 'Adding…' : /^(https?|magnet):/i.test(link.trim()) ? 'Add' : 'Search'}</button>
 			<label class="btn" title="A .torrent file, a character card (.png/.json) or a lorebook (.json)">
 				Upload <input type="file" accept=".torrent,.png,.json" onchange={upload} hidden />
 			</label>

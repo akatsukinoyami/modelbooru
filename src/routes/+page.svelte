@@ -41,8 +41,12 @@
 	<span class="relative grid size-10 shrink-0 place-items-center rounded-lg bg-zinc-800 text-sm font-bold text-zinc-400 uppercase">
 		{(m.author ?? m.name).slice(0, 1)}
 		{#if src}<img {src} alt="" loading="lazy" class="absolute inset-0 size-full rounded-lg object-cover" onerror={(e) => e.currentTarget.remove()} />{/if}
-		<span class="absolute -right-1 -bottom-1 grid size-4 place-items-center rounded bg-zinc-950 text-[10px] leading-none" title={m.source}>
-			{#if SITE_ICON[m.source]}{SITE_ICON[m.source]}{:else}<img src="/icons/site/{m.source}" alt={m.source} class="size-3" />{/if}
+		<span class="absolute -right-1 -bottom-1 flex gap-px rounded bg-zinc-950" title={m.sources.join(' + ')}>
+			{#each m.sources as s (s)}
+				<span class="grid size-4 place-items-center text-[10px] leading-none">
+					{#if SITE_ICON[s]}{SITE_ICON[s]}{:else}<img src="/icons/site/{s}" alt={s} class="size-3" />{/if}
+				</span>
+			{/each}
 		</span>
 	</span>
 {/snippet}

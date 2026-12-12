@@ -38,6 +38,7 @@ export function load({ url, cookies }) {
 			return {
 				...m,
 				author,
+				sources: [...new Set([m.source, ...((j.mirrors ?? []) as { source: string }[]).map((x) => x.source)])],
 				name: author && m.title.startsWith(`${author}/`) ? m.title.slice(author.length + 1) : m.title,
 				cover: (j.images?.[0] ?? null) as { file: string; nsfw: boolean } | null
 			};

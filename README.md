@@ -27,7 +27,7 @@ put `ARIA2_SECRET=...` (and `MODELS_DIR=` for a NAS mount, tokens, `PORT`) in th
 
 ```sh
 bun install
-bun run dev      # needs aria2 with RPC on localhost:6800 (ARIA2_SECRET, ARIA2_URL)
+bun run dev      # needs aria2 with RPC on localhost:6800 (ARIA2_SECRET, ARIA2_URL); WEBSEED_URL=http://localhost:5173 for torrent web seeds
 bun run test
 bun run check
 ```
@@ -50,8 +50,10 @@ Search: words match tags or title, `-word` excludes, `kind:lora family:gemma-3-1
 
 Text in the link field (not a link) searches Hugging Face and ModelScope at once. Tick results and add them together; a repo on both sites is added from both.
 The same repo from Hugging Face and ModelScope is one model: the second link adds a mirror.
-A torrent with a big file (10 MiB or more) of the same name and size as a known model is a mirror too: it is only shown as a source, files still download from one place.
-Once those files are downloaded the torrent seeds from them (hard links in `<model>/.seed/`, up to the seed ratio; `MODELS_DIR` needs hard links).
+A torrent with a big file (10 MiB or more) of the same name and size as a known model is a source of that model too.
+Those files then download through the torrent: from peers and from Hugging Face / ModelScope as web seeds (aria2 reaches them through the app at `WEBSEED_URL`/ws/…).
+They go to the model's normal paths and seed from there, up to the seed ratio. Already downloaded files seed if their sample pieces match the torrent.
+Gated models (token needed) skip web seeds.
 Files with the same name, size and sha256 then download from both sites at once (not for gated HF repos: the token would go to both).
 
 Upload accepts `.torrent`, character cards (PNG or JSON, V1/V2/V3) and lorebooks (JSON).

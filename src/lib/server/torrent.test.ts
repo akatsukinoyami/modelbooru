@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { samePieces } from './torrent';
+import { parseTorrent, samePieces } from './torrent';
 
 const benc = (v: unknown): Buffer => {
 	if (typeof v === 'number') return Buffer.from(`i${v}e`);
@@ -27,4 +27,15 @@ test('sample pieces decide if a local file is the torrent file', () => {
 	expect(samePieces(t, 2, good)).toBe(true);
 	expect(samePieces(t, 2, bad)).toBe(false);
 	expect(samePieces(t, 3, good)).toBe(false);
+});
+
+test('parseTorrent: info hash, aria2 order, padding left out', () => {
+	const info = { name: 'Repo', 'piece length': 16, pieces: Buffer.alloc(20), files: [{ length: 5, path: ['a.bin'] }, { length: 11, path: ['.pad', '11'], attr: 'p' }, { length: 7, path: ['sub', 'b.bin'] }] };
+	const t = parseTorrent(benc({ announce: 'x', info }));
+	expect(t.infoHash).toBe(createHash('sha1').update(benc(info)).digest('hex'));
+	expect(t.files).toEqual([
+		{ idx: 1, path: 'Repo/a.bin', inner: 'a.bin', size: 5 },
+		{ idx: 3, path: 'Repo/sub/b.bin', inner: 'sub/b.bin', size: 7 }
+	]);
+	expect(parseTorrent(benc({ info: { name: 'one.gguf', 'piece length': 16, pieces: Buffer.alloc(20), length: 9 } })).files).toEqual([{ idx: 1, path: 'one.gguf', inner: 'one.gguf', size: 9 }]);
 });

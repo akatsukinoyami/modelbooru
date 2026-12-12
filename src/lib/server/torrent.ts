@@ -4,8 +4,9 @@ import { openSync, readSync, closeSync } from 'node:fs';
 type B = number | Buffer | B[] | { [k: string]: B };
 
 /** Bencode decoder: strings stay Buffers (piece hashes are binary). */
-export function bdecode(buf: Buffer): B {
+export function bdecode(buf: Buffer, raw: { info?: Buffer } = {}): B {
 	let i = 0;
+	let depth = 0;
 	const next = (): B => {
 		const c = buf[i];
 		if (c === 0x69) { // i<n>e
@@ -16,12 +17,17 @@ export function bdecode(buf: Buffer): B {
 		}
 		if (c === 0x6c || c === 0x64) { // l...e, d...e
 			i++;
+			depth++;
 			const list: B[] = [];
 			while (buf[i] !== 0x65) {
 				if (i >= buf.length) throw new Error('Bad torrent file');
+				const start = i;
 				list.push(next());
+				// the info hash is the SHA-1 of the info dict's own bytes
+				if (c === 0x64 && depth === 1 && list.length % 2 === 0 && String(list[list.length - 2]) === 'info') raw.info = buf.subarray(start, i);
 			}
 			i++;
+			depth--;
 			if (c === 0x6c) return list;
 			const d: Record<string, B> = {};
 			for (let k = 0; k < list.length; k += 2) d[(list[k] as Buffer).toString('utf8')] = list[k + 1];
@@ -61,4 +67,23 @@ export function samePieces(torrent: Buffer, idx: number, path: string): boolean 
 	} finally {
 		closeSync(fd);
 	}
+}
+
+/** What we need from a .torrent: info hash, name, files in aria2 order (1-based idx, pad files left out). */
+export function parseTorrent(buf: Buffer) {
+	const raw: { info?: Buffer } = {};
+	const info = (bdecode(buf, raw) as Record<string, any>).info;
+	if (!info || !raw.info) throw new Error('Bad torrent file: no info');
+	const name = String(info['name.utf-8'] ?? info.name);
+	const list: { length: number; path?: Buffer[]; 'path.utf-8'?: Buffer[]; attr?: Buffer }[] = info.files ?? [{ length: info.length }];
+	return {
+		infoHash: createHash('sha1').update(raw.info).digest('hex'),
+		name,
+		files: list.flatMap((f, k) => {
+			if (String(f.attr ?? '').includes('p')) return []; // BEP 47 padding
+			const inner = (f['path.utf-8'] ?? f.path)?.map(String).join('/');
+			// path: what aria2 puts after a web seed URL; inner: the path inside the torrent folder
+			return [{ idx: k + 1, path: inner ? `${name}/${inner}` : name, inner: inner ?? name, size: f.length }];
+		})
+	};
 }

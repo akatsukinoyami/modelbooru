@@ -9,6 +9,7 @@ services:
       ARIA2_SECRET: ${ARIA2_SECRET:?set ARIA2_SECRET in .env}
       HF_TOKEN: ${HF_TOKEN:-}
       CIVITAI_TOKEN: ${CIVITAI_TOKEN:-}
+      WEBSEED_URL: http://app:3000 # aria2 gets Hugging Face / ModelScope files for torrents through the app
     volumes:
       - ${DB_DIR:-./data}:/data # keep on a local disk: SQLite does not work well over NFS
       - ${MODELS_DIR:-./models}:/models # must be the same path in app and aria2

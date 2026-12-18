@@ -1,8 +1,8 @@
 import { Database } from 'bun:sqlite';
-import { existsSync, mkdirSync, renameSync, rmdirSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { quantOf } from '#lib/quant.ts';
-import { KINDS, seriesOf } from '#lib/classify.ts';
+import { seriesOf } from '#lib/classify.ts';
 
 export const MODELS_DIR = process.env.MODELS_DIR ?? './data/models';
 export const DB_PATH = process.env.DB_PATH ?? './data/booru.sqlite';
@@ -104,36 +104,10 @@ export function getDb() {
 		const set = db.query('UPDATE models SET series = ? WHERE id = ?');
 		for (const m of db.query('SELECT id, family, meta FROM models').all() as { id: number; family: string; meta: string }[]) set.run(seriesOf(m.family, JSON.parse(m.meta).base_model), m.id);
 	}
-	moveToSeries(db);
 	// Files grouped by older rules: all mmproj in one group, GGUF without a quant in "other"
 	const fix = db.query('UPDATE files SET quant = ? WHERE id = ?');
 	for (const f of db.query("SELECT id, name FROM files WHERE quant = 'mmproj' OR (quant = 'other' AND name LIKE '%.gguf')").all() as { id: number; name: string }[]) fix.run(quantOf(f.name), f.id);
 	return db;
-}
-
-/**
- * Folders from before series: <kind>/<family>/<variant> -> <kind>/<series>/<family>/<variant>.
- * Runs on every start: a model that downloads or seeds now (aria2 writes to its path) moves on a later start.
- */
-function moveToSeries(db: Database) {
-	const set = db.query('UPDATE models SET dir = ? WHERE id = ?');
-	const rows = db.query("SELECT id, dir, series FROM models WHERE status IN ('picking', 'ready') AND gid IS NULL").all() as { id: number; dir: string; series: string }[];
-	for (const m of rows) {
-		const [kind, family, variant, more] = m.dir.split('/');
-		if (more !== undefined || !variant || !(KINDS as readonly string[]).includes(kind)) continue;
-		const dir = `${kind}/${m.series}/${family}/${variant}`;
-		const from = join(MODELS_DIR, m.dir);
-		const to = join(MODELS_DIR, dir);
-		if (existsSync(to) || db.query('SELECT 1 FROM models WHERE dir = ?').get(dir)) continue;
-		if (existsSync(from)) {
-			mkdirSync(dirname(to), { recursive: true });
-			renameSync(from, to);
-			try {
-				rmdirSync(dirname(from)); // old family folder, if now empty
-			} catch {}
-		}
-		set.run(dir, m.id);
-	}
 }
 
 export const DEFAULT_SETTINGS = {

@@ -35,7 +35,6 @@
 		tags = m.tags;
 		place = { kind: m.kind, family: m.family, series: m.series, task: m.task ?? '' };
 	});
-	const canMove = $derived(status === 'picking' || status === 'ready');
 	const placeChanged = $derived(place.kind !== m.kind || place.family !== m.family || place.series !== m.series || place.task !== (m.task ?? ''));
 
 	let err = $state('');
@@ -221,11 +220,9 @@
 			<datalist id="tasks">{#each data.tasks as t (t)}<option value={t}></option>{/each}</datalist>
 			<code class="text-xs break-all text-zinc-500">{m.dir}</code>
 			<div class="flex items-center gap-3">
-				<button class="btn" disabled={!placeChanged || !canMove}>Save</button>
-				{#if !canMove}<span class="text-xs text-zinc-500">Can move before or after the download</span>{/if}
+				<button class="btn" disabled={!placeChanged || status === 'metadata'}>Save</button>
 				{#if saved === 'Moved'}<span class="text-xs text-emerald-400">Saved</span>{/if}
 			</div>
-			{#if m.source === 'torrent' && status === 'ready'}<p class="text-xs text-zinc-500">Moving a torrent stops seeding.</p>{/if}
 		</form>
 
 		<form class="panel flex flex-col gap-3" onsubmit={(e) => (e.preventDefault(), act(() => api('PATCH', `/api/models/${m.id}`, { notes, tags }), 'Notes'))}>

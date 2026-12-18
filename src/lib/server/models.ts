@@ -271,7 +271,7 @@ async function startTorrent(m: Model, files: File[]) {
 
 /**
  * Sets kind/family/series/task and moves the folder to <kind>/<series>/<family>/<variant>.
- * Only before the download starts or after it ends: aria2 keeps writing to the old path otherwise.
+ * aria2 keeps the old path: a running download or seed stops, moves with its partial files, and starts again.
  */
 export async function classify(id: number, c: { kind: string; family: string; series?: string; task: string | null }, variant?: string) {
 	const m = getModel(id);
@@ -282,22 +282,36 @@ export async function classify(id: number, c: { kind: string; family: string; se
 	const series = c.series?.trim() ? seg(c.series.trim().toLowerCase()) : seriesOf(family, JSON.parse(m.meta).base_model);
 	const dir = `${kind}/${series}/${family}/${variant ?? basename(m.dir)}`;
 	if (dir !== m.dir) {
-		if (m.status !== 'picking' && m.status !== 'ready') throw new Error('Wait until the download ends, then move it.');
+		if (m.status === 'metadata') throw new Error('Wait for the file list, then move it.');
 		if (getDb().query('SELECT 1 FROM models WHERE dir = ?').get(dir)) throw new Error(`${dir} is already used by another model`);
 		const from = modelPath(m);
 		const to = modelPath({ dir });
 		if (existsSync(to)) throw new Error(`${dir} already exists on disk`);
-		// aria2 keeps a torrent's paths: a seeding torrent stops on a move
-		if (m.gid) {
-			await aria2('forceRemove', m.gid).catch(() => {});
-			await aria2('removeDownloadResult', m.gid).catch(() => {});
-			getDb().query('UPDATE models SET gid = NULL WHERE id = ?').run(id);
+		const wasSeeding = m.status === 'ready' && m.gid;
+		if (m.status === 'downloading') await pause(id); // paused files: sync leaves them alone while their gid is gone
+		for (const gid of new Set([m.gid, ...getFiles(id).map((f) => f.gid)].filter(Boolean))) {
+			await aria2('forceRemove', gid).catch(() => {});
+			await aria2('removeDownloadResult', gid).catch(() => {});
 		}
+		getDb().query('UPDATE models SET gid = NULL WHERE id = ?').run(id);
+		getDb().query("UPDATE files SET gid = NULL WHERE model_id = ? AND status != 'done'").run(id); // resume adds them again
 		mkdirSync(dirname(to), { recursive: true });
-		if (existsSync(from)) renameSync(from, to);
+		if (existsSync(from)) renameSync(from, to); // .aria2 control files go too: downloads continue, not restart
 		pruneEmpty(dirname(from));
+		getDb().query('UPDATE models SET dir = ? WHERE id = ?').run(dir, id);
+		if (m.status === 'downloading') await resume(id);
+		if (wasSeeding) await startTorrent(getModel(id)!, getFiles(id).filter((f) => f.selected && f.idx && f.status === 'done'));
 	}
-	getDb().query('UPDATE models SET kind = ?, family = ?, series = ?, task = ?, dir = ? WHERE id = ?').run(kind, family, series, c.task?.trim() || null, dir, id);
+	getDb().query('UPDATE models SET kind = ?, family = ?, series = ?, task = ? WHERE id = ?').run(kind, family, series, c.task?.trim() || null, id);
+}
+
+/** Folders from before series (<kind>/<family>/<variant>) move to <kind>/<series>/<family>/<variant>. Needs aria2 up. */
+export async function moveToSeries() {
+	for (const m of getDb().query("SELECT * FROM models WHERE status != 'metadata'").all() as Model[]) {
+		const parts = m.dir.split('/');
+		if (parts.length !== 3 || !(KINDS as readonly string[]).includes(parts[0])) continue;
+		await classify(m.id, m).catch((e) => console.error(`move ${m.dir}:`, e.message));
+	}
 }
 
 /** Removes empty parent folders up to the models root (left after a move or delete). */

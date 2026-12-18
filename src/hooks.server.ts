@@ -1,5 +1,5 @@
 import { building } from '$app/env';
-import { applySettings, sync } from '#lib/server/models.ts';
+import { applySettings, moveToSeries, sync } from '#lib/server/models.ts';
 
 export async function init() {
 	if (building) return;
@@ -7,7 +7,7 @@ export async function init() {
 	let lastError = '';
 	const loop = async () => {
 		try {
-			if (!applied) await applySettings();
+			if (!applied) (await applySettings(), await moveToSeries());
 			applied = true;
 			await sync();
 			lastError = '';

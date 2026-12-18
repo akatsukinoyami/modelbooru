@@ -42,8 +42,8 @@ Everything is stored as `MODELS_DIR/<kind>/<series>/<family>/<variant>/`, for ex
   `base_model` (else the family), so a finetune with its own name joins its base. Fix it by hand when the guess is wrong.
 - **family**: all quants and formats of one model share it (from `base_model` or the repo name without
   `-GGUF`, `-4bit`, ...). Civitai uses the base model (SDXL 1.0, Pony, ...). Character cards use the creator.
-- You can change kind, series, family and task on the model page before the download or after it. The folder moves.
-  Moving a seeding torrent stops seeding.
+- You can change kind, series, family and task on the model page at any time. The folder moves.
+  A running download or seed stops, moves with its partial files and starts again.
 
 Torrents wait in `torrents/t<time>/` until the file list is known. Previews go to `.previews/` inside the model folder.
 "Scan disk" adds existing `<kind>/<series>/<family>/<variant>/` folders that the database does not know.

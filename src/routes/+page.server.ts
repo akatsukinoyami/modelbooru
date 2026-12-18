@@ -1,6 +1,6 @@
 import { getDb, getSettings, type Model } from '#lib/server/db.ts';
 
-const FIELDS = ['kind', 'family', 'task', 'source', 'status'] as const;
+const FIELDS = ['kind', 'series', 'family', 'task', 'source', 'status'] as const;
 
 /** Booru-style search: every word must match a tag or the title; "-word" excludes; "kind:lora" matches a field. */
 export function load({ url, cookies }) {
@@ -22,15 +22,15 @@ export function load({ url, cookies }) {
 	const db = getDb();
 	const models = db
 		.query(
-			`SELECT id, ref, title, source, status, kind, family, task, tags, nsfw, meta, dir FROM models ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY family, id DESC`
+			`SELECT id, ref, title, source, status, kind, family, series, task, tags, nsfw, meta, dir FROM models ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY series, family, id DESC`
 		)
-		.all(...args) as Pick<Model, 'id' | 'ref' | 'title' | 'source' | 'status' | 'kind' | 'family' | 'task' | 'tags' | 'nsfw' | 'meta' | 'dir'>[];
-	const facet = (f: 'kind' | 'family' | 'task') =>
+		.all(...args) as Pick<Model, 'id' | 'ref' | 'title' | 'source' | 'status' | 'kind' | 'family' | 'series' | 'task' | 'tags' | 'nsfw' | 'meta' | 'dir'>[];
+	const facet = (f: 'kind' | 'series' | 'family' | 'task') =>
 		db.query(`SELECT ${f} AS value, count(*) AS n FROM models WHERE ${f} IS NOT NULL GROUP BY ${f} ORDER BY n DESC, ${f}`).all() as { value: string; n: number }[];
 	return {
 		q,
 		nsfwMode: getSettings().nsfwMode,
-		facets: { kind: facet('kind'), task: facet('task'), family: facet('family') },
+		facets: { kind: facet('kind'), task: facet('task'), series: facet('series'), family: facet('family') },
 		view: cookies.get('view') === 'table' ? 'table' : 'rows',
 		models: models.map(({ meta, ...m }) => {
 			const j = JSON.parse(meta);

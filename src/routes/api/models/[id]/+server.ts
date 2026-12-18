@@ -22,10 +22,10 @@ export async function POST({ params, request }) {
 	error(400, 'Unknown action');
 }
 
-/** Body: { notes, tags } and/or { kind, family, task } (moves the folder) */
+/** Body: { notes, tags } and/or { kind, family, series, task } (moves the folder) */
 export async function PATCH({ params, request }) {
 	const body = await request.json();
-	if (body.kind !== undefined) return run(() => classify(Number(params.id), { kind: String(body.kind), family: String(body.family ?? ''), task: body.task ? String(body.task) : null }));
+	if (body.kind !== undefined) return run(() => classify(Number(params.id), { kind: String(body.kind), family: String(body.family ?? ''), series: String(body.series ?? ''), task: body.task ? String(body.task) : null }));
 	const { notes, tags } = body;
 	const clean = String(tags ?? '').toLowerCase().split(/\s+/).filter(Boolean);
 	getDb().query('UPDATE models SET notes = ?, tags = ? WHERE id = ?').run(String(notes ?? ''), [...new Set(clean)].join(' '), Number(params.id));

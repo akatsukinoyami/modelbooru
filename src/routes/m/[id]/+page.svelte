@@ -29,14 +29,14 @@
 
 	let notes = $state('');
 	let tags = $state('');
-	let place = $state({ kind: '', family: '', task: '' });
+	let place = $state({ kind: '', family: '', series: '', task: '' });
 	$effect(() => {
 		notes = m.notes;
 		tags = m.tags;
-		place = { kind: m.kind, family: m.family, task: m.task ?? '' };
+		place = { kind: m.kind, family: m.family, series: m.series, task: m.task ?? '' };
 	});
 	const canMove = $derived(status === 'picking' || status === 'ready');
-	const placeChanged = $derived(place.kind !== m.kind || place.family !== m.family || place.task !== (m.task ?? ''));
+	const placeChanged = $derived(place.kind !== m.kind || place.family !== m.family || place.series !== m.series || place.task !== (m.task ?? ''));
 
 	let err = $state('');
 	let saved = $state('');
@@ -61,7 +61,7 @@
 <svelte:head><title>{m.title} · modelBooru</title></svelte:head>
 
 <nav class="mb-2 flex flex-wrap items-center gap-1 text-xs text-zinc-500">
-	<a href="/?q=kind:{m.kind}">{m.kind}</a> / <a href="/?q=family:{m.family}">{m.family}</a> / <span>{m.dir.split('/').pop()}</span>
+	<a href="/?q=kind:{m.kind}">{m.kind}</a> / <a href="/?q=series:{m.series}">{m.series}</a> / <a href="/?q=family:{m.family}">{m.family}</a> / <span>{m.dir.split('/').pop()}</span>
 </nav>
 
 <div class="mb-4 flex flex-wrap items-start justify-between gap-4">
@@ -205,6 +205,10 @@
 				</select>
 			</label>
 			<label class="flex flex-col gap-1 text-xs text-zinc-400">
+				Series
+				<input class="input" bind:value={place.series} list="series" placeholder="empty: guess from the family" />
+			</label>
+			<label class="flex flex-col gap-1 text-xs text-zinc-400">
 				Family
 				<input class="input" bind:value={place.family} list="families" required />
 			</label>
@@ -213,6 +217,7 @@
 				<input class="input" bind:value={place.task} list="tasks" placeholder="text-generation, text-to-image…" />
 			</label>
 			<datalist id="families">{#each data.families as f (f)}<option value={f}></option>{/each}</datalist>
+			<datalist id="series">{#each data.series as s (s)}<option value={s}></option>{/each}</datalist>
 			<datalist id="tasks">{#each data.tasks as t (t)}<option value={t}></option>{/each}</datalist>
 			<code class="text-xs break-all text-zinc-500">{m.dir}</code>
 			<div class="flex items-center gap-3">

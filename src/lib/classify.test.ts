@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { civitaiKind, familyOf } from './classify.ts';
+import { civitaiKind, familyOf, seriesOf } from './classify.ts';
 
 test('familyOf joins quants and formats of one model', () => {
 	expect(familyOf('google_gemma-3-12b-it-GGUF', 'google/gemma-3-12b-it')).toBe('gemma-3-12b-it');
@@ -19,4 +19,11 @@ test('civitaiKind', () => {
 	expect(civitaiKind('LORA')).toBe('lora');
 	expect(civitaiKind('Checkpoint')).toBe('model');
 	expect(civitaiKind('Workflows')).toBe('other');
+});
+
+test('seriesOf takes the base model first, else the family', () => {
+	expect(seriesOf('qwen3-0.6b')).toBe('qwen');
+	expect(seriesOf('sdxl_1.0')).toBe('sdxl');
+	expect(seriesOf('meromero-12b', ['google/gemma-3-12b-it'])).toBe('gemma');
+	expect(seriesOf('1.5_custom')).toBe('1.5_custom');
 });

@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, statfsSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve as resolvePath } from 'node:path';
-import { familyOf, KINDS, seg, type Kind } from '#lib/classify.ts';
+import { familyOf, KINDS, seg, seriesOf, type Kind } from '#lib/classify.ts';
 import type { Seed } from '#lib/api.ts';
 import { quantOf } from '#lib/quant.ts';
 import { readCard } from './cards';
@@ -16,10 +16,11 @@ export const modelPath = (m: Pick<Model, 'dir'>) => join(ROOT, m.dir);
 export const speeds = new Map<number, number>();
 export const seeding = new Map<number, Seed>();
 
-type NewModel = Omit<Resolved, 'files' | 'images'> & { dir?: string };
+type NewModel = Omit<Resolved, 'files' | 'images'> & { dir?: string; series?: string };
 
 function insertModel(r: NewModel, status: Model['status'], gid: string | null = null) {
-	const dir = r.dir ?? `${r.kind}/${r.family}/${r.variant}`;
+	const series = r.series ?? seriesOf(r.family, r.meta.base_model);
+	const dir = r.dir ?? `${r.kind}/${series}/${r.family}/${r.variant}`;
 	// Same repo again (maybe moved to another family since): reuse it
 	const existing = getDb()
 		.query("SELECT id, dir FROM models WHERE dir = ? OR (source = ? AND ref = ? AND source IN ('hf', 'modelscope', 'civitai', 'url'))")
@@ -27,10 +28,10 @@ function insertModel(r: NewModel, status: Model['status'], gid: string | null = 
 	if (existing) return { id: existing.id, dir: existing.dir, existed: true };
 	const { id } = getDb()
 		.query(
-			`INSERT INTO models (source, ref, title, revision, dir, kind, family, task, description, description_type, meta, tags, nsfw, status, gid)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`
+			`INSERT INTO models (source, ref, title, revision, dir, kind, family, series, task, description, description_type, meta, tags, nsfw, status, gid)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`
 		)
-		.get(r.source, r.ref, r.title, r.revision, dir, r.kind, r.family, r.task, r.description, r.description_type, JSON.stringify(r.meta), [...new Set(r.tags)].join(' '), r.nsfw ? 1 : 0, status, gid) as { id: number };
+		.get(r.source, r.ref, r.title, r.revision, dir, r.kind, r.family, series, r.task, r.description, r.description_type, JSON.stringify(r.meta), [...new Set(r.tags)].join(' '), r.nsfw ? 1 : 0, status, gid) as { id: number };
 	return { id, dir, existed: false };
 }
 
@@ -269,15 +270,17 @@ async function startTorrent(m: Model, files: File[]) {
 }
 
 /**
- * Sets kind/family/task and moves the folder to <kind>/<family>/<variant>.
+ * Sets kind/family/series/task and moves the folder to <kind>/<series>/<family>/<variant>.
  * Only before the download starts or after it ends: aria2 keeps writing to the old path otherwise.
  */
-export async function classify(id: number, c: { kind: string; family: string; task: string | null }, variant?: string) {
+export async function classify(id: number, c: { kind: string; family: string; series?: string; task: string | null }, variant?: string) {
 	const m = getModel(id);
 	if (!m) throw new Error('Model not found');
 	const kind = (KINDS as readonly string[]).includes(c.kind) ? (c.kind as Kind) : 'other';
 	const family = seg(c.family.trim().toLowerCase() || 'misc');
-	const dir = `${kind}/${family}/${variant ?? basename(m.dir)}`;
+	// empty series: guess it again from the family
+	const series = c.series?.trim() ? seg(c.series.trim().toLowerCase()) : seriesOf(family, JSON.parse(m.meta).base_model);
+	const dir = `${kind}/${series}/${family}/${variant ?? basename(m.dir)}`;
 	if (dir !== m.dir) {
 		if (m.status !== 'picking' && m.status !== 'ready') throw new Error('Wait until the download ends, then move it.');
 		if (getDb().query('SELECT 1 FROM models WHERE dir = ?').get(dir)) throw new Error(`${dir} is already used by another model`);
@@ -294,7 +297,7 @@ export async function classify(id: number, c: { kind: string; family: string; ta
 		if (existsSync(from)) renameSync(from, to);
 		pruneEmpty(dirname(from));
 	}
-	getDb().query('UPDATE models SET kind = ?, family = ?, task = ?, dir = ? WHERE id = ?').run(kind, family, c.task?.trim() || null, dir, id);
+	getDb().query('UPDATE models SET kind = ?, family = ?, series = ?, task = ?, dir = ? WHERE id = ?').run(kind, family, series, c.task?.trim() || null, dir, id);
 }
 
 /** Removes empty parent folders up to the models root (left after a move or delete). */
@@ -463,23 +466,24 @@ export async function applySettings() {
 	});
 }
 
-/** Adds folders <kind>/<family>/<variant> under the models dir that the db doesn't know yet. */
+/** Adds folders <kind>/<series>/<family>/<variant> under the models dir that the db doesn't know yet. */
 export function scan() {
 	const known = new Set((getDb().query('SELECT dir FROM models').all() as { dir: string }[]).map((r) => r.dir));
 	const subdirs = (d: string) =>
 		existsSync(join(ROOT, d)) ? readdirSync(join(ROOT, d), { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => e.name) : [];
 	let added = 0;
 	for (const kind of KINDS)
-		for (const family of subdirs(kind))
-			for (const variant of subdirs(`${kind}/${family}`)) {
-				const dir = `${kind}/${family}/${variant}`;
+		for (const series of subdirs(kind))
+			for (const family of subdirs(`${kind}/${series}`))
+			for (const variant of subdirs(`${kind}/${series}/${family}`)) {
+				const dir = `${kind}/${series}/${family}/${variant}`;
 				if (known.has(dir)) continue;
 				const files = (readdirSync(join(ROOT, dir), { recursive: true }) as string[])
 					.filter((n) => !n.startsWith('.previews') && !n.endsWith('.aria2') && statSync(join(ROOT, dir, n)).isFile())
 					.map((name) => ({ name, size: statSync(join(ROOT, dir, name)).size }));
 				if (!files.length) continue;
 				const { id } = insertModel(
-					{ source: 'local', ref: dir, title: variant, revision: null, dir, kind, family, task: null, variant, description: null, description_type: null, meta: {}, tags: ['local'], nsfw: false },
+					{ source: 'local', ref: dir, title: variant, revision: null, dir, kind, family, series, task: null, variant, description: null, description_type: null, meta: {}, tags: ['local'], nsfw: false },
 					'ready'
 				);
 				insertFiles(id, files);

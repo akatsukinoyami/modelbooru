@@ -29,8 +29,9 @@ export function load({ params }) {
 		files: getFiles(model.id),
 		free: freeBytes(),
 		nsfwMode: getSettings().nsfwMode,
-		// Suggestions for the kind/family/task form
+		// Suggestions for the kind/family/series/task form
 		families: (getDb().query('SELECT DISTINCT family FROM models ORDER BY family').all() as { family: string }[]).map((r) => r.family),
+		series: (getDb().query('SELECT DISTINCT series FROM models ORDER BY series').all() as { series: string }[]).map((r) => r.series),
 		tasks: (getDb().query('SELECT DISTINCT task FROM models WHERE task IS NOT NULL ORDER BY task').all() as { task: string }[]).map((r) => r.task)
 	};
 }

@@ -12,7 +12,7 @@ export type Resolved = {
 	kind: Kind;
 	family: string;
 	task: string | null;
-	variant: string; // leaf folder: dir = <kind>/<family>/<variant>
+	variant: string; // leaf folder: dir = <kind>/<series>/<family>/<variant>
 	description: string | null;
 	description_type: Model['description_type'];
 	meta: Record<string, unknown>;

@@ -1,4 +1,4 @@
-/** Kind decides the top folder: <kind>/<family>/<variant>. */
+/** Kind decides the top folder: <kind>/<series>/<family>/<variant>. */
 export const KINDS = ['model', 'lora', 'vae', 'embedding', 'controlnet', 'upscaler', 'character', 'lorebook', 'other'] as const;
 export type Kind = (typeof KINDS)[number];
 
@@ -16,6 +16,16 @@ export function familyOf(name: string, base?: unknown) {
 	const own = name.replace(FORMAT, '').toLowerCase();
 	const b = [base].flat().find((x): x is string => typeof x === 'string')?.split('/').pop()?.toLowerCase();
 	return seg(b && own.includes(b) ? b : own);
+}
+
+/**
+ * Series = the line a family belongs to: qwen3-0.6b -> qwen, sdxl_1.0 -> sdxl.
+ * Uses base_model first, so a finetune with its own name joins its base (meromero on gemma -> gemma).
+ */
+export function seriesOf(family: string, base?: unknown) {
+	const b = [base].flat().find((x): x is string => typeof x === 'string')?.split('/').pop();
+	// shortcut: leading letters only, so meta-llama-3 -> meta; fix such ones by hand in the model form
+	return (b ?? family).toLowerCase().match(/^[a-z]+/)?.[0] ?? seg(family.toLowerCase());
 }
 
 const CIVITAI: Record<string, Kind> = {

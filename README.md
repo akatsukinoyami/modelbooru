@@ -34,19 +34,21 @@ bun run check
 
 ## Layout
 
-Everything is stored as `MODELS_DIR/<kind>/<family>/<variant>/`, for example
-`model/gemma-3-12b-it/bartowski__google_gemma-3-12b-it-GGUF/` or `lora/sdxl_1.0/<name-version>/`.
+Everything is stored as `MODELS_DIR/<kind>/<series>/<family>/<variant>/`, for example
+`model/gemma/gemma-3-12b-it/bartowski__google_gemma-3-12b-it-GGUF/` or `lora/sdxl/sdxl_1.0/<name-version>/`.
 
 - **kind**: model, lora, vae, embedding, controlnet, upscaler, character, lorebook, other.
+- **series**: the line of families, e.g. `qwen` for `qwen3-0.6b`. Guessed from the letters at the start of
+  `base_model` (else the family), so a finetune with its own name joins its base. Fix it by hand when the guess is wrong.
 - **family**: all quants and formats of one model share it (from `base_model` or the repo name without
   `-GGUF`, `-4bit`, ...). Civitai uses the base model (SDXL 1.0, Pony, ...). Character cards use the creator.
-- You can change kind, family and task on the model page before the download or after it. The folder moves.
+- You can change kind, series, family and task on the model page before the download or after it. The folder moves.
   Moving a seeding torrent stops seeding.
 
 Torrents wait in `torrents/t<time>/` until the file list is known. Previews go to `.previews/` inside the model folder.
-"Scan disk" adds existing `<kind>/<family>/<variant>/` folders that the database does not know.
+"Scan disk" adds existing `<kind>/<series>/<family>/<variant>/` folders that the database does not know.
 
-Search: words match tags or title, `-word` excludes, `kind:lora family:gemma-3-12b-it task:text-to-image` filter by field.
+Search: words match tags or title, `-word` excludes, `kind:lora series:gemma family:gemma-3-12b-it task:text-to-image` filter by field.
 
 Text in the link field (not a link) searches Hugging Face and ModelScope at once. Tick results and add them together; a repo on both sites is added from both.
 The same repo from Hugging Face and ModelScope is one model: the second link adds a mirror.

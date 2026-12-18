@@ -13,7 +13,9 @@
 		const next = terms.includes(term) ? terms.filter((t) => t !== term) : [...terms.filter((t) => !t.startsWith(term.split(':')[0] + ':')), term];
 		return next.length ? `/?q=${encodeURIComponent(next.join(' '))}` : '/';
 	};
-	const families = $derived(Object.entries(Object.groupBy(data.models, (m) => m.family)));
+	const groups = $derived(
+		Object.entries(Object.groupBy(data.models, (m) => m.series)).map(([series, ms]) => [series, Object.entries(Object.groupBy(ms!, (m) => m.family))] as const)
+	);
 
 	// svelte-ignore state_referenced_locally -- only the first value: the buttons own it after that
 	let view = $state(data.view);
@@ -71,7 +73,7 @@
 <div class="flex gap-6">
 	<aside class="hidden w-56 shrink-0 md:block">
 		<div class="sticky top-20 flex max-h-[calc(100vh-6rem)] flex-col gap-5 overflow-y-auto pb-4">
-			{#each [['Kind', 'kind'], ['Task', 'task'], ['Family', 'family']] as const as [label, field] (field)}
+			{#each [['Kind', 'kind'], ['Task', 'task'], ['Series', 'series'], ['Family', 'family']] as const as [label, field] (field)}
 				{#if data.facets[field].length}
 					<section>
 						<h2>{label}</h2>
@@ -92,7 +94,7 @@
 				{/if}
 			{/each}
 			<section>
-				<button class="btn w-full" onclick={scan} title="Add folders <kind>/<family>/<name> that you copied to the disk yourself">Scan disk</button>
+				<button class="btn w-full" onclick={scan} title="Add folders <kind>/<series>/<family>/<name> that you copied to the disk yourself">Scan disk</button>
 				{#if msg}<p class="mt-2 text-xs text-zinc-400">{msg}</p>{/if}
 			</section>
 		</div>
@@ -101,7 +103,7 @@
 	<div class="min-w-0 flex-1">
 		<div class="mb-5 flex gap-2">
 			<form method="get" class="flex flex-1 gap-2">
-				<input class="input" name="q" value={data.q} placeholder="Search tags or title · -tag excludes · kind:lora family:gemma-3-12b-it task:text-to-image" aria-label="Search" />
+				<input class="input" name="q" value={data.q} placeholder="Search tags or title · -tag excludes · kind:lora series:gemma family:gemma-3-12b-it task:text-to-image" aria-label="Search" />
 				<button class="btn">Search</button>
 			</form>
 			<div class="flex" role="group" aria-label="View">
@@ -111,18 +113,21 @@
 			</div>
 		</div>
 
-		{#snippet familyName(family: string, n: number)}
-			<a href={toggle(`family:${family}`)} class="normal-case">{family}</a>
+		{#snippet groupName(field: 'series' | 'family', value: string, n: number)}
+			<a href={toggle(`${field}:${value}`)} class="normal-case">{value}</a>
 			<span class="font-normal text-zinc-600">{n}</span>
 		{/snippet}
-		{#if !families.length}
+		{#if !groups.length}
 			<div class="panel py-16 text-center text-zinc-400">
 				{data.q ? 'Nothing found.' : 'No models yet. Paste a link at the top.'}
 			</div>
 		{:else if view === 'rows'}
+			{#each groups as [series, families] (series)}
+			<section class="mb-8">
+				<h2 class="flex items-baseline gap-2 text-base text-zinc-200">{@render groupName('series', series, families.reduce((n, [, ms]) => n + ms!.length, 0))}</h2>
 			{#each families as [family, models] (family)}
-				<section class="mb-6">
-					<h2 class="flex items-baseline gap-2">{@render familyName(family, models!.length)}</h2>
+				<section class="mb-6 border-l border-zinc-800 pl-3">
+					<h3 class="mb-2 flex items-baseline gap-2 text-xs font-semibold text-zinc-400 uppercase">{@render groupName('family', family, models!.length)}</h3>
 					<ul class="grid gap-2 lg:grid-cols-2">
 						{#each models! as m (m.id)}
 							{@const p = progress[m.id]}
@@ -148,15 +153,21 @@
 					</ul>
 				</section>
 			{/each}
+			</section>
+			{/each}
 		{:else}
 			<div class="overflow-x-auto rounded-lg border border-zinc-800">
 				<table class="w-full text-sm">
 					<thead class="bg-zinc-900 text-left text-xs text-zinc-500 uppercase">
 						<tr><th class="w-14 p-2"></th><th class="p-2">Name</th><th class="p-2">Author</th><th class="p-2">Kind</th><th class="p-2">Task</th><th class="w-48 p-2">Status</th></tr>
 					</thead>
+					{#each groups as [series, families] (series)}
+					<tbody>
+						<tr class="border-t border-zinc-700 bg-zinc-900"><th colspan="6" class="p-2 text-left"><h2 class="mb-0 flex items-baseline gap-2">{@render groupName('series', series, families.reduce((n, [, ms]) => n + ms!.length, 0))}</h2></th></tr>
+					</tbody>
 					{#each families as [family, models] (family)}
 						<tbody>
-							<tr class="border-t border-zinc-800 bg-zinc-900/60"><th colspan="6" class="p-2 text-left"><h2 class="mb-0 flex items-baseline gap-2">{@render familyName(family, models!.length)}</h2></th></tr>
+							<tr class="border-t border-zinc-800 bg-zinc-900/60"><th colspan="6" class="p-2 pl-6 text-left"><h3 class="flex items-baseline gap-2 text-xs font-semibold text-zinc-400 uppercase">{@render groupName('family', family, models!.length)}</h3></th></tr>
 							{#each models! as m (m.id)}
 								{@const p = progress[m.id]}
 								{@const status = p?.status ?? m.status}
@@ -170,6 +181,7 @@
 								</tr>
 							{/each}
 						</tbody>
+					{/each}
 					{/each}
 				</table>
 			</div>

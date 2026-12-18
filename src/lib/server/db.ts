@@ -1,7 +1,8 @@
 import { Database } from 'bun:sqlite';
-import { mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { existsSync, mkdirSync, renameSync, rmdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { quantOf } from '#lib/quant.ts';
+import { KINDS, seriesOf } from '#lib/classify.ts';
 
 export const MODELS_DIR = process.env.MODELS_DIR ?? './data/models';
 export const DB_PATH = process.env.DB_PATH ?? './data/booru.sqlite';
@@ -12,9 +13,10 @@ export type Model = {
 	ref: string;
 	title: string;
 	revision: string | null;
-	dir: string; // relative to MODELS_DIR: <kind>/<family>/<variant>
+	dir: string; // relative to MODELS_DIR: <kind>/<series>/<family>/<variant>
 	kind: string; // see KINDS
 	family: string;
+	series: string; // line of families: qwen -> qwen3-0.6b
 	task: string | null; // text-generation, text-to-image, ...
 	description: string | null;
 	description_type: 'markdown' | 'html' | null;
@@ -62,6 +64,7 @@ export function getDb() {
 			dir TEXT NOT NULL UNIQUE,
 			kind TEXT NOT NULL DEFAULT 'model',
 			family TEXT NOT NULL DEFAULT 'misc',
+			series TEXT NOT NULL DEFAULT '',
 			task TEXT,
 			description TEXT,
 			description_type TEXT,
@@ -96,10 +99,41 @@ export function getDb() {
 	const cols = (db.query('PRAGMA table_info(models)').all() as { name: string }[]).map((c) => c.name);
 	if (!cols.includes('kind')) db.exec(`ALTER TABLE models ADD COLUMN kind TEXT NOT NULL DEFAULT 'model'; ALTER TABLE models ADD COLUMN family TEXT NOT NULL DEFAULT 'misc'; ALTER TABLE models ADD COLUMN task TEXT;`);
 	if (!(db.query('PRAGMA table_info(files)').all() as { name: string }[]).some((c) => c.name === 'mirrors')) db.exec('ALTER TABLE files ADD COLUMN mirrors TEXT');
+	if (!cols.includes('series')) {
+		db.exec("ALTER TABLE models ADD COLUMN series TEXT NOT NULL DEFAULT ''");
+		const set = db.query('UPDATE models SET series = ? WHERE id = ?');
+		for (const m of db.query('SELECT id, family, meta FROM models').all() as { id: number; family: string; meta: string }[]) set.run(seriesOf(m.family, JSON.parse(m.meta).base_model), m.id);
+	}
+	moveToSeries(db);
 	// Files grouped by older rules: all mmproj in one group, GGUF without a quant in "other"
 	const fix = db.query('UPDATE files SET quant = ? WHERE id = ?');
 	for (const f of db.query("SELECT id, name FROM files WHERE quant = 'mmproj' OR (quant = 'other' AND name LIKE '%.gguf')").all() as { id: number; name: string }[]) fix.run(quantOf(f.name), f.id);
 	return db;
+}
+
+/**
+ * Folders from before series: <kind>/<family>/<variant> -> <kind>/<series>/<family>/<variant>.
+ * Runs on every start: a model that downloads or seeds now (aria2 writes to its path) moves on a later start.
+ */
+function moveToSeries(db: Database) {
+	const set = db.query('UPDATE models SET dir = ? WHERE id = ?');
+	const rows = db.query("SELECT id, dir, series FROM models WHERE status IN ('picking', 'ready') AND gid IS NULL").all() as { id: number; dir: string; series: string }[];
+	for (const m of rows) {
+		const [kind, family, variant, more] = m.dir.split('/');
+		if (more !== undefined || !variant || !(KINDS as readonly string[]).includes(kind)) continue;
+		const dir = `${kind}/${m.series}/${family}/${variant}`;
+		const from = join(MODELS_DIR, m.dir);
+		const to = join(MODELS_DIR, dir);
+		if (existsSync(to) || db.query('SELECT 1 FROM models WHERE dir = ?').get(dir)) continue;
+		if (existsSync(from)) {
+			mkdirSync(dirname(to), { recursive: true });
+			renameSync(from, to);
+			try {
+				rmdirSync(dirname(from)); // old family folder, if now empty
+			} catch {}
+		}
+		set.run(dir, m.id);
+	}
 }
 
 export const DEFAULT_SETTINGS = {

@@ -331,11 +331,12 @@ export async function start(id: number, fileIds: number[]) {
 	const m = getModel(id);
 	if (!m) throw new Error('Model not found');
 	const db = getDb();
-	db.query('UPDATE files SET selected = 0 WHERE model_id = ?').run(id);
+	// after the first start files can only be added: started ones keep going (pause/resume handle them)
+	if (m.status === 'picking') db.query('UPDATE files SET selected = 0 WHERE model_id = ?').run(id);
 	const mark = db.query('UPDATE files SET selected = 1 WHERE id = ? AND model_id = ?');
 	for (const fid of fileIds) mark.run(fid, id);
-	const todo = getFiles(id).filter((f) => f.selected && f.status !== 'done');
-	if (!todo.length) throw new Error('Pick at least one file');
+	const todo = getFiles(id).filter((f) => f.selected && (f.status === 'new' || f.status === 'error'));
+	if (!todo.length) throw new Error('Pick at least one new file');
 
 	const need = todo.reduce((s, f) => s + f.size - f.done_bytes, 0);
 	const free = freeBytes();

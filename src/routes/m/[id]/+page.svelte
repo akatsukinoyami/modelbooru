@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
+	import { goto, invalidateAll } from '$app/navigation';
 	import { api, size } from '#lib/api.ts';
 	import Bar from '#lib/Bar.svelte';
 	import { KINDS } from '#lib/classify.ts';
@@ -21,8 +21,11 @@
 		picked = Object.fromEntries(data.files.map((f) => [f.id, Boolean(f.selected)]));
 	});
 	const pickedIn = (files: typeof data.files) => files.filter((f) => picked[f.id]).length;
-	const pickAll = (files: typeof data.files, on: boolean) => files.forEach((f) => (picked[f.id] = on));
-	const need = $derived(data.files.filter((f) => picked[f.id] && f.status !== 'done').reduce((s, f) => s + f.size - f.done_bytes, 0));
+	/** Started files stay picked: more files can be added to a running or finished download. */
+	const locked = (f: (typeof data.files)[number]) => Boolean(f.selected) && f.status !== 'new';
+	const pickAll = (files: typeof data.files, on: boolean) => files.forEach((f) => locked(f) || (picked[f.id] = on));
+	const need = $derived(data.files.filter((f) => picked[f.id] && !locked(f)).reduce((s, f) => s + f.size - f.done_bytes, 0));
+	const canPick = $derived(status !== 'metadata');
 
 	let notes = $state('');
 	let tags = $state('');
@@ -48,7 +51,7 @@
 		}
 	}
 	const post = (body: unknown) => act(() => api('POST', `/api/models/${m.id}`, body));
-	const start = () => post({ action: 'start', fileIds: data.files.filter((f) => picked[f.id]).map((f) => f.id) });
+	const start = () => act(async () => (await api('POST', `/api/models/${m.id}`, { action: 'start', fileIds: data.files.filter((f) => picked[f.id]).map((f) => f.id) }), await invalidateAll()));
 	const del = () =>
 		confirm(`Delete "${m.title}" and its files from disk?`) && act(async () => (await api('DELETE', `/api/models/${m.id}`), goto('/')));
 
@@ -107,7 +110,7 @@
 			<section class="panel">
 				<div class="mb-3 flex flex-wrap items-baseline justify-between gap-2">
 					<h2 class="mb-0">Files</h2>
-					<span class="text-xs text-zinc-500">Free space: {size(data.free)}{#if status === 'picking'} · selected: {size(need)}{/if}</span>
+					<span class="text-xs text-zinc-500">Free space: {size(data.free)}{#if need} · selected: {size(need)}{/if}</span>
 				</div>
 				<div class="flex flex-col divide-y divide-zinc-800 overflow-hidden rounded-lg border border-zinc-800">
 					{#each Object.entries(groups) as [quant, files] (quant)}
@@ -122,7 +125,7 @@
 									checked={n === files!.length}
 									indeterminate={n > 0 && n < files!.length}
 									onchange={(e) => pickAll(files!, e.currentTarget.checked)}
-									disabled={status !== 'picking'}
+									disabled={!canPick || files!.every(locked)}
 									aria-label="Download all of {quant}"
 								/>
 								<b class="font-mono text-zinc-100">{quant}</b>
@@ -132,7 +135,7 @@
 							<ul class="bg-zinc-950/50 px-3 py-1.5 text-xs">
 								{#each files! as f (f.id)}
 									<li class="flex items-center gap-2 py-0.5">
-										<input type="checkbox" class="accent-violet-500" bind:checked={picked[f.id]} disabled={status !== 'picking'} aria-label="Download {f.name}" />
+										<input type="checkbox" class="accent-violet-500" bind:checked={picked[f.id]} disabled={!canPick || locked(f)} aria-label="Download {f.name}" />
 										{#if f.status === 'done'}
 											<a class="break-all text-zinc-300" href="/files/{m.dir}/{f.name}?dl" title="Download from the server">{f.name}</a>
 										{:else}
@@ -147,9 +150,9 @@
 						</details>
 					{/each}
 				</div>
-				{#if status === 'picking'}
+				{#if status === 'picking' || need}
 					<div class="mt-3 flex items-center gap-3">
-						<button class="btn btn-primary" onclick={start} disabled={!need}>Download {size(need)}</button>
+						<button class="btn btn-primary" onclick={start} disabled={!need}>{status === 'picking' ? 'Download' : 'Download more'} {size(need)}</button>
 						{#if need > data.free}<span class="error">Not enough disk space</span>{/if}
 					</div>
 				{/if}

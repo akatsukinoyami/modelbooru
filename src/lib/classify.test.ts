@@ -25,5 +25,10 @@ test('seriesOf takes the base model first, else the family', () => {
 	expect(seriesOf('qwen3-0.6b')).toBe('qwen');
 	expect(seriesOf('sdxl_1.0')).toBe('sdxl');
 	expect(seriesOf('meromero-12b', ['google/gemma-3-12b-it'])).toBe('gemma');
+	expect(seriesOf('rpbizkit-gemma4-v2-26b-a4b')).toBe('gemma');
+	expect(seriesOf('qwen4-35b-a3b', 'OS-Software/Swift-Qwen4-35B-A3B')).toBe('qwen');
+	expect(seriesOf('my-mix', ['Naphula/Goetia-26B', 'google/gemma-4-26B-A4B-it'])).toBe('gemma');
+	expect(seriesOf('meta-llama-3.1-8b-instruct')).toBe('llama');
+	expect(seriesOf('dolphin-7b')).toBe('dolphin');
 	expect(seriesOf('1.5_custom')).toBe('1.5_custom');
 });

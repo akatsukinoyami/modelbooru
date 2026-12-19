@@ -305,11 +305,10 @@ export async function classify(id: number, c: { kind: string; family: string; se
 	getDb().query('UPDATE models SET kind = ?, family = ?, series = ?, task = ? WHERE id = ?').run(kind, family, series, c.task?.trim() || null, id);
 }
 
-/** Folders from before series (<kind>/<family>/<variant>) move to <kind>/<series>/<family>/<variant>. Needs aria2 up. */
+/** Folders that are not at <kind>/<series>/<family>/<variant> (from before series, or a new series rule) move there. Needs aria2 up. */
 export async function moveToSeries() {
 	for (const m of getDb().query("SELECT * FROM models WHERE status != 'metadata'").all() as Model[]) {
-		const parts = m.dir.split('/');
-		if (parts.length !== 3 || !(KINDS as readonly string[]).includes(parts[0])) continue;
+		if (m.dir === `${m.kind}/${m.series}/${m.family}/${basename(m.dir)}`) continue;
 		await classify(m.id, m).catch((e) => console.error(`move ${m.dir}:`, e.message));
 	}
 }

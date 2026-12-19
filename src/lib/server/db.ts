@@ -99,10 +99,12 @@ export function getDb() {
 	const cols = (db.query('PRAGMA table_info(models)').all() as { name: string }[]).map((c) => c.name);
 	if (!cols.includes('kind')) db.exec(`ALTER TABLE models ADD COLUMN kind TEXT NOT NULL DEFAULT 'model'; ALTER TABLE models ADD COLUMN family TEXT NOT NULL DEFAULT 'misc'; ALTER TABLE models ADD COLUMN task TEXT;`);
 	if (!(db.query('PRAGMA table_info(files)').all() as { name: string }[]).some((c) => c.name === 'mirrors')) db.exec('ALTER TABLE files ADD COLUMN mirrors TEXT');
-	if (!cols.includes('series')) {
-		db.exec("ALTER TABLE models ADD COLUMN series TEXT NOT NULL DEFAULT ''");
+	if (!cols.includes('series')) db.exec("ALTER TABLE models ADD COLUMN series TEXT NOT NULL DEFAULT ''");
+	// user_version 1: series guessed by the rule with known lines. Once only: later hand edits stay
+	if ((db.query('PRAGMA user_version').get() as { user_version: number }).user_version < 1) {
 		const set = db.query('UPDATE models SET series = ? WHERE id = ?');
 		for (const m of db.query('SELECT id, family, meta FROM models').all() as { id: number; family: string; meta: string }[]) set.run(seriesOf(m.family, JSON.parse(m.meta).base_model), m.id);
+		db.exec('PRAGMA user_version = 1');
 	}
 	// Files grouped by older rules: all mmproj in one group, GGUF without a quant in "other"
 	const fix = db.query('UPDATE files SET quant = ? WHERE id = ?');

@@ -18,14 +18,21 @@ export function familyOf(name: string, base?: unknown) {
 	return seg(b && own.includes(b) ? b : own);
 }
 
+// Known lines, found anywhere in a name: RPBizkit-Gemma4 -> gemma, Swift-Qwen4 -> qwen
+const KNOWN = /(?:^|[^a-z])(gemma|qwen|llama|mistral|mixtral|ministral|magistral|devstral|phi|deepseek|glm|granite|olmo|falcon|nemotron|kimi|minimax|hermes|flux|sdxl|pony|illustrious|wan|hunyuan|ltx)/;
+
 /**
  * Series = the line a family belongs to: qwen3-0.6b -> qwen, sdxl_1.0 -> sdxl.
- * Uses base_model first, so a finetune with its own name joins its base (meromero on gemma -> gemma).
+ * A known line in the family or any base_model wins (a finetune joins its base); else the leading letters.
  */
 export function seriesOf(family: string, base?: unknown) {
-	const b = [base].flat().find((x): x is string => typeof x === 'string')?.split('/').pop();
-	// shortcut: leading letters only, so meta-llama-3 -> meta; fix such ones by hand in the model form
-	return (b ?? family).toLowerCase().match(/^[a-z]+/)?.[0] ?? seg(family.toLowerCase());
+	const names = [family, ...[base].flat().filter((x): x is string => typeof x === 'string').map((b) => b.split('/').pop()!)].map((n) => n.toLowerCase());
+	for (const n of names) {
+		const hit = n.match(KNOWN)?.[1];
+		if (hit) return hit;
+	}
+	// shortcut: unknown lines take the leading letters (G4-MeroMero -> g); fix such ones by hand in the model form
+	return names[0].match(/^[a-z]+/)?.[0] ?? seg(names[0]);
 }
 
 const CIVITAI: Record<string, Kind> = {
